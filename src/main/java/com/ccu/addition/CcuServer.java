@@ -46,8 +46,12 @@ public class CcuServer implements CarpetExtension {
 
 
 	/**
-	 * 挂载尝试次数上限，避免没装 Carpet Org 时每刻重复扫描命令树。
+	 * 挂载重试间隔（刻）与次数上限：命令树可能比 onServerLoaded 晚建好，
+	 * 每 10 刻重试一次，最多 40 次（约 20 秒），避免没装 Carpet Org 时一直扫命令树。
 	 */
+	private static final int ATTACH_RETRY_INTERVAL = 10;
+	private static final int MAX_ATTACH_ATTEMPTS = 40;
+
 	private int attachAttempts = 0;
 
 	private CcuServer() {
@@ -72,8 +76,7 @@ public class CcuServer implements CarpetExtension {
 		debug("服务器已加载");
 		// 先挂 /player <名字> load，再把 /player 的动作整棵复制到 Carpet Org 的批量命令下：
 		// 顺序反了会漏掉 load 这个动作
-		loadRangeAttached = LoadRangeCommand.attachToPlayerCommand(server) > 0;
-		commandsAttached = BatchPlayerActionCommand.attachToBatchCommand(server) > 0;
+		attachCommands(server);
 		// 读取假人加载范围配置（按名字保存，重新召唤后依然生效）
 		FakePlayerChunkLoader.load();
 		// 读取上次没复原完的透明试炼方块
@@ -85,19 +88,22 @@ public class CcuServer implements CarpetExtension {
 	@Override
 	public void onServerLoadedWorlds(MinecraftServer server) {
 		debug("世界已加载");
+		// 世界都加载完了命令树肯定已建好，没挂上的话再兜底一次
+		if (!commandsAttached || !loadRangeAttached) {
+			attachCommands(server);
+		}
 	}
 
 	@Override
 	public void onTick(MinecraftServer server) {
 		// 每游戏刻最先执行一次。后续按刻处理的功能写在这里，
 		// 注意它每 tick 都会跑，不要在这里做重活。
-		if (!commandsAttached && attachAttempts < 3) {
-			// 命令树可能晚于 onServerLoaded 建好，这里兜底重试几次（没装 Carpet Org 时不做无谓尝试）
+		if ((!commandsAttached || !loadRangeAttached)
+				&& attachAttempts < MAX_ATTACH_ATTEMPTS
+				&& server.getTickCount() % ATTACH_RETRY_INTERVAL == 0) {
+			// 命令树可能晚于 onServerLoaded 建好，每 10 刻兜底重试一次
 			attachAttempts++;
-			if (!loadRangeAttached) {
-				loadRangeAttached = LoadRangeCommand.attachToPlayerCommand(server) > 0;
-			}
-			commandsAttached = BatchPlayerActionCommand.attachToBatchCommand(server) > 0;
+			attachCommands(server);
 		}
 		// 假人加载范围：按配置给假人所在区块强制补票（内部每 20 刻一次）
 		FakePlayerChunkLoader.tick(server);
@@ -139,8 +145,40 @@ public class CcuServer implements CarpetExtension {
 	public void onReload(MinecraftServer server) {
 		debug("服务器 /reload");
 		// 资源重载会重建命令树，需要重新挂载（顺序同 onServerLoaded）
-		LoadRangeCommand.attachToPlayerCommand(server);
-		BatchPlayerActionCommand.attachToBatchCommand(server);
+		commandsAttached = false;
+		loadRangeAttached = false;
+		attachAttempts = 0;
+		attachCommands(server);
+	}
+
+	/**
+	 * 挂载 {@code /player <名字> load} 与批量动作，成功后把新的命令树发给在线玩家。
+	 *
+	 * <p>命令树只在登录时下发一次；{@code /reload} 后服务端重建了树，但客户端 Tab 补全
+	 * 还是旧的，看起来就是「没有子命令」。所以挂载成功后主动 {@code sendCommands} 一次。</p>
+	 */
+	private void attachCommands(MinecraftServer server) {
+		loadRangeAttached = LoadRangeCommand.attachToPlayerCommand(server) > 0;
+		commandsAttached = BatchPlayerActionCommand.attachToBatchCommand(server) > 0;
+		if (commandsAttached) {
+			attachAttempts = 0;
+		}
+		if (loadRangeAttached || commandsAttached) {
+			resendCommandTree(server);
+		}
+	}
+
+	private static void resendCommandTree(MinecraftServer server) {
+		if (server.getPlayerList().getPlayers().isEmpty()) {
+			return;
+		}
+		try {
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				server.getCommands().sendCommands(player);
+			}
+		} catch (Throwable e) {
+			LOGGER.warn("重新下发命令树失败（客户端 Tab 补全可能仍是旧的）", e);
+		}
 	}
 
 	// ---------------------------------------------------------------- 元信息

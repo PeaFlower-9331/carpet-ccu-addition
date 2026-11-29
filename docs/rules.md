@@ -299,8 +299,20 @@ Tab 补全按动作树走，和直接打 `/player <名字> ` 之后完全一致�
 - 挂载顺序有讲究：先挂 `/player <名字> load`，再复制动作树，否则 `load` 这个动作会被漏掉。
 - 执行时按玩家实际输入截出动作原文，再逐条 `dispatcher.execute("player <名字> <动作>", 静默)`，
   参数的大小写、坐标写法都原样保留。
-- 挂载在 `onServerLoaded` 做一次，未命中时在前几个 tick 重试；`/reload` 重建命令树后会重新挂载。
+- 挂载在 `onServerLoaded`、世界加载后各做一次；未命中时每 10 刻重试，最多 40 次（约 20 秒）。
+  `/reload` 重建命令树后会重新挂载，并把新的命令树重新发给在线玩家（否则客户端 Tab 还是旧的）。
 - 若服务器关闭了 Carpet 的 `commandPlayer` 规则，`/player` 命令树不存在，本功能不会挂载。
+
+### 看不到批量动作
+
+- 动作补全在 `<结束>` 之后，不是 `batch` 后面：`/playerManager batch bot 1 45 <TAB>`
+- 启动日志应有一行 `已把 N 个批量动作并入 /playerManager batch`；没有的话：
+  - 没装 Carpet Org Addition，或它的 `commandPlayerManager` 没开 → `/playerManager` 不存在
+  - Carpet 的 `commandPlayer` 被关 → `/player` 不存在，没有动作可复制
+  - 这两类原因现在都会在日志里写出来，并带「批量动作：」前缀
+- `/reload` 后本模组会重挂并重发命令树；Tab 仍不更新就重进一次服务器
+- 服务器经过 Velocity / BungeeCord 代理时，客户端命令树由代理下发，后端 Mod 追加的动作可能
+  不出现在 Tab 补全里；直连后端服务器可以确认是不是这个原因
 
 ## 假人召唤预加载
 
