@@ -142,6 +142,24 @@ Tickets are force-added at the bot's current chunk every 20 ticks and never remo
 overlapping radii can no longer drop each other's ticket. After a bot moves or logs out, the old
 spot expires within 15 seconds.
 
+## Piston monitor
+
+Subscribe with Carpet's built-in `/log pistonMonitor` (this is a logger, not a `/carpet` rule). Every piston
+push / pull / retract is shown above the hotbar:
+
+- `[Piston] performed push.`: hover lists pushed and destroyed blocks with old → new positions
+- `[Sticky Piston] performed pull.`: hover lists the pulled blocks
+- `push failed.` / `pull failed.`: shown in red; hover explains whether it exceeded `pushLimit` or hit an unpushable block
+- `[Piston]` can be clicked to copy its coordinates
+
+Note: if the block directly in front of the piston is itself unpushable (e.g. obsidian), vanilla never
+enters the structure resolver; the log shows `pull` with "No blocks moved" instead of a red failure.
+
+```bash
+/log pistonMonitor                              # subscribe yourself
+/execute as Bot1 run log pistonMonitor          # subscribe a player / fake player
+```
+
 ## Transparent trial blocks (beta)
 
 Turns vaults, ominous vaults, trial spawners and budding amethyst into ghost blocks: blast resistant,

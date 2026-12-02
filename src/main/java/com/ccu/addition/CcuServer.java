@@ -6,6 +6,7 @@ import carpet.api.settings.Rule;
 import carpet.utils.Translations;
 import com.ccu.addition.command.BatchPlayerActionCommand;
 import com.ccu.addition.command.LoadRangeCommand;
+import com.ccu.addition.logger.CcuLoggers;
 import com.ccu.addition.feature.FakePlayerChunkLoader;
 import com.ccu.addition.feature.FakePlayerRideRestore;
 import com.ccu.addition.feature.ItemChunkLoader;
@@ -63,6 +64,11 @@ public class CcuServer implements CarpetExtension {
 	}
 
 	// ---------------------------------------------------------------- 生命周期
+
+	@Override
+	public void registerLoggers() {
+		CcuLoggers.register();
+	}
 
 	@Override
 	public void onGameStarted() {

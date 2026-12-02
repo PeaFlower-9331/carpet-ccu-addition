@@ -11,7 +11,9 @@
 		"block.BlockMixin",
 		"block.BlockStateBaseMixin",
 		"block.BuddingAmethystBlockMixin",
-		"block.PistonBaseBlockMixin"
+		"block.PistonBaseBlockMixin",
+		"block.PistonBaseBlockLogMixin",
+		"block.PistonStructureResolverMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -10,12 +10,12 @@ import net.minecraft.world.level.Level;
  * 共享源码无法同时写两种名字，因此把这一行放进版本专属源码目录
  * （由 {@code common.gradle} 里 {@code versions/<mcver>/src/main/java} 叠加）。</p>
  */
-final class DimensionIds {
+public final class DimensionIds {
 
 	private DimensionIds() {
 	}
 
-	static String of(ResourceKey<Level> dimension) {
+	public static String of(ResourceKey<Level> dimension) {
 		return dimension.location().toString();
 	}
 }
