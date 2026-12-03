@@ -69,5 +69,16 @@
 	"ccu.logger.piston.action.performed": "执行了",
 	"ccu.logger.piston.action.punctuation": "。",
 	"ccu.logger.piston.hover.dimension": "维度：%s",
-	"ccu.logger.piston.hover.position": "坐标：%s（点击复制）"
+	"ccu.logger.piston.hover.position": "坐标：%s（点击复制）",
+	"carpet.rule.oneBotWsEnabled.name": "OneBot 服务端",
+	"carpet.rule.oneBotWsEnabled.desc": "开启 OneBot v11 反向 WebSocket 服务端：OneBot 框架（NapCat / LLOneBot 等）连上来后，可以通过本模组的接口向 QQ 群发消息。",
+	"carpet.rule.oneBotWsEnabled.extra.0": "把 OneBot 的反向 WS 地址指向 ws://<服务器IP>:<端口>/ 即可；修改端口或 token 后 1 秒内自动重启服务。",
+	"carpet.rule.oneBotWsPort.name": "OneBot 端口",
+	"carpet.rule.oneBotWsPort.desc": "OneBot WebSocket 服务端监听端口，默认 8765。",
+	"carpet.rule.oneBotWsToken.name": "OneBot Token",
+	"carpet.rule.oneBotWsToken.desc": "连接校验用的 access token，对应 OneBot 的 Authorization: Bearer；留空表示不校验（不建议）。",
+	"carpet.rule.oneBotTestGroup.name": "OneBot 测试群号",
+	"carpet.rule.oneBotTestGroup.desc": "OneBot 客户端连上时自动向这个群发一条测试消息，设 0 关闭。",
+	"carpet.rule.oneBotTestMessage.name": "OneBot 测试消息",
+	"carpet.rule.oneBotTestMessage.desc": "连接测试时发送的文本内容。"
 }

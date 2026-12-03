@@ -12,6 +12,7 @@ import com.ccu.addition.feature.FakePlayerRideRestore;
 import com.ccu.addition.feature.ItemChunkLoader;
 import com.ccu.addition.feature.MinecartChunkLoader;
 import com.ccu.addition.feature.NightmarishBlockStore;
+import com.ccu.addition.feature.onebot.OneBotServer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
@@ -87,6 +88,8 @@ public class CcuServer implements CarpetExtension {
 		FakePlayerChunkLoader.load();
 		// 读取上次没复原完的透明试炼方块
 		NightmarishBlockStore.load();
+		// OneBot WebSocket 服务端（规则开启时启动）
+		OneBotServer.tick();
 		// 读取矿车锚点：重启后先把这些矿车所在区块加载起来，否则扫不到实体、加载器会一直空转
 		MinecartChunkLoader.loadAnchors();
 	}
@@ -117,6 +120,10 @@ public class CcuServer implements CarpetExtension {
 		FakePlayerRideRestore.tick(server);
 		// 透明试炼方块：等活塞走开后把方块放回去
 		NightmarishBlockStore.tick(server);
+		// OneBot 服务端：每 20 刻对账一次规则（开关/端口/token）
+		if (server.getTickCount() % 20 == 0) {
+			OneBotServer.tick();
+		}
 		// 矿车加载器：每 5 秒给符合条件的矿车续一次加载票
 		MinecartChunkLoader.tick(server);
 		// 掉落物加载器：重命名过的掉落物每 5 秒给周围 3×3 区块挂票
@@ -145,6 +152,8 @@ public class CcuServer implements CarpetExtension {
 		MinecartChunkLoader.saveAnchors();
 		// 关服前把没复原完的透明方块登记落盘
 		NightmarishBlockStore.save();
+		// 关掉 OneBot WebSocket 服务端
+		OneBotServer.stop();
 	}
 
 	@Override

@@ -114,6 +114,33 @@ public final class CcuRules {
 	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
 	public static boolean namedItemChunkLoader = false;
 
+	// ---------------------------------------------------------------- OneBot
+
+	/**
+	 * 开启 OneBot v11 反向 WebSocket 服务端：OneBot 框架（NapCat 等）连上来后，
+	 * 可以通过 {@code OneBotServer.sendGroupMessage} 向 QQ 群发消息。
+	 */
+	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
+	public static boolean oneBotWsEnabled = false;
+
+	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
+	public static int oneBotWsPort = 8765;
+
+	/**
+	 * 连接 token；为空表示不校验（不建议）。
+	 */
+	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
+	public static String oneBotWsToken = "";
+
+	/**
+	 * 测试用群号：客户端连上时自动往这个群发一条测试消息，设 0 关闭。
+	 */
+	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
+	public static long oneBotTestGroup = 1042567105L;
+
+	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
+	public static String oneBotTestMessage = "【Carpet CCU】OneBot WebSocket 服务端已连接 ✔";
+
 	/**
 	 * 掉落物要重命名成什么才算加载器（完全匹配，默认「区块加载器」）。
 	 */

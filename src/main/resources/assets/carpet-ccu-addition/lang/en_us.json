@@ -69,5 +69,16 @@
 	"ccu.logger.piston.action.performed": "performed",
 	"ccu.logger.piston.action.punctuation": ".",
 	"ccu.logger.piston.hover.dimension": "Dimension: %s",
-	"ccu.logger.piston.hover.position": "Position: %s (click to copy)"
+	"ccu.logger.piston.hover.position": "Position: %s (click to copy)",
+	"carpet.rule.oneBotWsEnabled.name": "OneBot WebSocket server",
+	"carpet.rule.oneBotWsEnabled.desc": "Enables a OneBot v11 reverse WebSocket server: a OneBot implementation (NapCat / LLOneBot etc.) connects to it and this mod can then send QQ group messages.",
+	"carpet.rule.oneBotWsEnabled.extra.0": "Point the OneBot reverse WS URL to ws://<server-ip>:<port>/; changing the port or token restarts the server within a second.",
+	"carpet.rule.oneBotWsPort.name": "OneBot port",
+	"carpet.rule.oneBotWsPort.desc": "Port the OneBot WebSocket server listens on, default 8765.",
+	"carpet.rule.oneBotWsToken.name": "OneBot token",
+	"carpet.rule.oneBotWsToken.desc": "Access token checked on connect (OneBot Authorization: Bearer header); empty means no check (not recommended).",
+	"carpet.rule.oneBotTestGroup.name": "OneBot test group",
+	"carpet.rule.oneBotTestGroup.desc": "When a OneBot client connects, send a test message to this group. Set 0 to disable.",
+	"carpet.rule.oneBotTestMessage.name": "OneBot test message",
+	"carpet.rule.oneBotTestMessage.desc": "Text sent by the connection test."
 }
