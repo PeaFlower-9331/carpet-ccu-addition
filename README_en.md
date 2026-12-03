@@ -152,8 +152,8 @@ push / pull / retract is shown above the hotbar:
 - `push failed.` / `pull failed.`: shown in red; hover explains whether it exceeded `pushLimit` or hit an unpushable block
 - `[Piston]` can be clicked to copy its coordinates
 
-Note: if the block directly in front of the piston is itself unpushable (e.g. obsidian), vanilla never
-enters the structure resolver; the log shows `pull` with "No blocks moved" instead of a red failure.
+Note: if the block directly in front of the piston is itself unpushable (e.g. obsidian), the log still
+shows a red `push failed`, with the blocking block coordinates in the hover text.
 
 Repeated identical failures from the same piston within **10 ticks (0.5 s)** are merged into one line:
 machines often update a piston several times in a single tick, which would otherwise log the same
