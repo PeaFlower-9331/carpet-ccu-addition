@@ -80,5 +80,7 @@
 	"carpet.rule.oneBotTestGroup.name": "OneBot 测试群号",
 	"carpet.rule.oneBotTestGroup.desc": "OneBot 客户端连上时自动向这个群发一条测试消息，设 0 关闭。",
 	"carpet.rule.oneBotTestMessage.name": "OneBot 测试消息",
-	"carpet.rule.oneBotTestMessage.desc": "连接测试时发送的文本内容。"
+	"carpet.rule.oneBotTestMessage.desc": "连接测试时发送的文本内容。",
+	"carpet.rule.oneBotTestTodo.name": "OneBot 测试群待办",
+	"carpet.rule.oneBotTestTodo.desc": "测试用：OneBot 客户端连上并发完测试消息后，把那条消息设成群待办（需要 NapCat 等支持 set_group_todo 的实现）。"
 }

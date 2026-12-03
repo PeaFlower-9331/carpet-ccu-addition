@@ -142,6 +142,12 @@ public final class CcuRules {
 	public static String oneBotTestMessage = "【Carpet CCU】OneBot WebSocket 服务端已连接 ✔";
 
 	/**
+	 * 测试用：客户端连上并发完测试消息后，把那条消息设成群待办（NapCat 扩展接口）。
+	 */
+	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
+	public static boolean oneBotTestTodo = false;
+
+	/**
 	 * 掉落物要重命名成什么才算加载器（完全匹配，默认「区块加载器」）。
 	 */
 	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})

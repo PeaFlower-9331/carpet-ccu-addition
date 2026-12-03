@@ -80,5 +80,7 @@
 	"carpet.rule.oneBotTestGroup.name": "OneBot test group",
 	"carpet.rule.oneBotTestGroup.desc": "When a OneBot client connects, send a test message to this group. Set 0 to disable.",
 	"carpet.rule.oneBotTestMessage.name": "OneBot test message",
-	"carpet.rule.oneBotTestMessage.desc": "Text sent by the connection test."
+	"carpet.rule.oneBotTestMessage.desc": "Text sent by the connection test.",
+	"carpet.rule.oneBotTestTodo.name": "OneBot test group todo",
+	"carpet.rule.oneBotTestTodo.desc": "Test only: after the connection test message is sent, mark it as a group todo (requires NapCat-like set_group_todo support)."
 }

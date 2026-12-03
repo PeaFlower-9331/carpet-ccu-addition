@@ -28,9 +28,12 @@ import io.netty.handler.codec.http.HttpVersion;
 import io.netty.buffer.Unpooled;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * OneBot v11 反向 WebSocket 服务端（最小实现）。
@@ -49,6 +52,13 @@ public final class OneBotServer {
 	private static final Gson GSON = new Gson();
 
 	private static final Set<Channel> CHANNELS = ConcurrentHashMap.newKeySet();
+
+	/**
+	 * 等待回包的动作：echo -> future。
+	 */
+	private static final Map<String, CompletableFuture<JsonObject>> PENDING = new ConcurrentHashMap<>();
+
+	private static final long ACTION_TIMEOUT_SECONDS = 10;
 
 	private static EventLoopGroup bossGroup;
 	private static EventLoopGroup workerGroup;
@@ -162,22 +172,59 @@ public final class OneBotServer {
 	/**
 	 * 向 QQ 群发一条文本消息。
 	 *
-	 * @return 是否有已连接的 OneBot 客户端接收这次调用
+	 * @return 回包里的 {@code data.message_id}；没有连接或调用失败时为 {@code null}
 	 */
-	public static boolean sendGroupMessage(long groupId, String message) {
+	public static CompletableFuture<Long> sendGroupMessage(long groupId, String message) {
 		JsonObject params = new JsonObject();
 		params.addProperty("group_id", groupId);
 		params.addProperty("message", message);
-		return sendAction("send_group_msg", params);
+		return sendAction("send_group_msg", params).thenApply(json -> {
+			JsonObject data = json.has("data") && json.get("data").isJsonObject()
+					? json.getAsJsonObject("data") : null;
+			if (data == null || !data.has("message_id")) {
+				return null;
+			}
+			return data.get("message_id").getAsLong();
+		});
 	}
 
 	/**
-	 * 发送任意 OneBot 动作，回包会打印在日志里。
+	 * 把群里的一条消息设置为群待办（NapCat 扩展接口）。
 	 */
-	public static boolean sendAction(String action, JsonObject params) {
+	public static CompletableFuture<JsonObject> setGroupTodo(long groupId, long messageId) {
+		JsonObject params = new JsonObject();
+		params.addProperty("group_id", groupId);
+		params.addProperty("message_id", messageId);
+		return sendAction("set_group_todo", params);
+	}
+
+	/**
+	 * 完成群待办（NapCat 扩展接口）。
+	 */
+	public static CompletableFuture<JsonObject> completeGroupTodo(long groupId, long messageId) {
+		JsonObject params = new JsonObject();
+		params.addProperty("group_id", groupId);
+		params.addProperty("message_id", messageId);
+		return sendAction("complete_group_todo", params);
+	}
+
+	/**
+	 * 取消群待办（NapCat 扩展接口）。
+	 */
+	public static CompletableFuture<JsonObject> cancelGroupTodo(long groupId, long messageId) {
+		JsonObject params = new JsonObject();
+		params.addProperty("group_id", groupId);
+		params.addProperty("message_id", messageId);
+		return sendAction("cancel_group_todo", params);
+	}
+
+	/**
+	 * 发送任意 OneBot 动作；回包按 {@code echo} 关联到这个 future。
+	 */
+	public static CompletableFuture<JsonObject> sendAction(String action, JsonObject params) {
 		if (CHANNELS.isEmpty()) {
 			CcuServer.LOGGER.warn("OneBot：没有已连接的客户端，动作 {} 未发送", action);
-			return false;
+			return CompletableFuture.failedFuture(new IllegalStateException("no client"));
 		}
 		JsonObject payload = new JsonObject();
 		payload.addProperty("action", action);
@@ -186,13 +233,23 @@ public final class OneBotServer {
 		}
 		String echo = UUID.randomUUID().toString();
 		payload.addProperty("echo", echo);
+
+		CompletableFuture<JsonObject> future = new CompletableFuture<>();
+		PENDING.put(echo, future);
+		future.orTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS).whenComplete((json, error) -> {
+			if (error != null) {
+				PENDING.remove(echo);
+				CcuServer.LOGGER.warn("OneBot：动作 {} 没有在 {} 秒内收到回包", action, ACTION_TIMEOUT_SECONDS);
+			}
+		});
+
 		TextWebSocketFrame frame = new TextWebSocketFrame(GSON.toJson(payload));
 		for (Channel channel : CHANNELS) {
 			channel.writeAndFlush(frame.retainedDuplicate());
 		}
 		frame.release();
 		CcuServer.LOGGER.info("OneBot -> {}", payload);
-		return true;
+		return future;
 	}
 
 	// ---------------------------------------------------------------- 连接处理
@@ -243,7 +300,22 @@ public final class OneBotServer {
 				if (group > 0) {
 					String message = CcuRules.oneBotTestMessage == null ? "Carpet CCU OneBot 测试"
 							: CcuRules.oneBotTestMessage;
-					sendGroupMessage(group, message);
+					sendGroupMessage(group, message).whenComplete((messageId, error) -> {
+						if (error != null || messageId == null) {
+							CcuServer.LOGGER.warn("OneBot：测试消息发送失败：{}", error == null ? "没有 message_id" : error.toString());
+							return;
+						}
+						CcuServer.LOGGER.info("OneBot：测试消息已发送，message_id={}", messageId);
+						if (CcuRules.oneBotTestTodo) {
+							setGroupTodo(group, messageId).whenComplete((result, todoError) -> {
+								if (todoError != null) {
+									CcuServer.LOGGER.warn("OneBot：设置群待办失败：{}", todoError.toString());
+								} else {
+									CcuServer.LOGGER.info("OneBot：群待办设置成功：{}", result);
+								}
+							});
+						}
+					});
 				}
 			}
 			super.userEventTriggered(ctx, evt);
@@ -262,11 +334,16 @@ public final class OneBotServer {
 			try {
 				JsonObject json = JsonParser.parseString(text).getAsJsonObject();
 				if (json.has("echo")) {
+					String echo = json.get("echo").getAsString();
 					CcuServer.LOGGER.info("OneBot 回包：status={} retcode={} echo={} data={}",
 							json.has("status") ? json.get("status") : null,
 							json.has("retcode") ? json.get("retcode") : null,
-							json.get("echo"),
+							echo,
 							json.has("data") ? json.get("data") : null);
+					CompletableFuture<JsonObject> future = PENDING.remove(echo);
+					if (future != null) {
+						future.complete(json);
+					}
 				} else if (json.has("post_type")) {
 					// 暂时不处理事件，只打印，确认协议通了
 					CcuServer.debug("OneBot 事件：%s", text);
