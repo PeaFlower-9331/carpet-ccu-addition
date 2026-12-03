@@ -14,3 +14,6 @@ bin/
 
 # 本地环境
 .tools/
+
+# 本地测试服压缩包（体积大，不入库）
+CCU server.zip

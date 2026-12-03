@@ -18,7 +18,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 活塞监测器的日志组装。
@@ -28,7 +30,47 @@ import java.util.List;
  */
 public final class PistonLogger {
 
+	/**
+	 * 同一活塞的同类失败在这个刻数内只记录一次。
+	 *
+	 * <p>原版每收到一次邻居更新就调一次 {@code checkIfExtend}，机器里同一个活塞在一刻内被
+	 * 更新两次很常见（红石线、多个电源、方块更新链），不去重就会把同一次失败记成两条。</p>
+	 */
+	private static final int FAILURE_DEDUPE_TICKS = 10;
+
+	private static final Map<String, Burst> RECENT_FAILURES = new HashMap<>();
+
+	/**
+	 * 最近一次已记录的失败，用于「同一刻重复」判定。
+	 */
+	private static final class Burst {
+		private long tick;
+		private int suppressed;
+
+		private Burst(long tick) {
+			this.tick = tick;
+		}
+	}
+
 	private PistonLogger() {
+	}
+
+	/**
+	 * @return true 表示这个活塞刚记过同类失败，本次应跳过
+	 */
+	private static boolean isDuplicateFailure(Level level, BlockPos pistonPos, String kind) {
+		long now = level.getGameTime();
+		String key = DimensionIds.of(level.dimension()) + "|" + pistonPos.asLong() + "|" + kind;
+		Burst burst = RECENT_FAILURES.get(key);
+		if (burst != null && now - burst.tick < FAILURE_DEDUPE_TICKS) {
+			burst.suppressed++;
+			return true;
+		}
+		RECENT_FAILURES.put(key, new Burst(now));
+		if (RECENT_FAILURES.size() > 512) {
+			RECENT_FAILURES.entrySet().removeIf(entry -> now - entry.getValue().tick >= FAILURE_DEDUPE_TICKS);
+		}
+		return false;
 	}
 
 	/**
@@ -133,6 +175,11 @@ public final class PistonLogger {
 	 * @param extend true = 推出失败，false = 拉回失败
 	 */
 	public static void logFailure(Logger logger, Level level, BlockPos pistonPos, boolean extend, boolean sticky) {
+		if (isDuplicateFailure(level, pistonPos, extend ? "push_failed" : "pull_failed")) {
+			CcuServer.debug("活塞监测器：%s @ %s 的同类失败在 %d 刻内重复，已合并",
+					extend ? "推出" : "拉回", pistonPos.toShortString(), FAILURE_DEDUPE_TICKS);
+			return;
+		}
 		PistonResolveContext.FailureReason reason = PistonResolveContext.getFailureReason();
 		MutableComponent hover = Component.empty();
 		if (reason != null) {

@@ -155,6 +155,10 @@ push / pull / retract is shown above the hotbar:
 Note: if the block directly in front of the piston is itself unpushable (e.g. obsidian), vanilla never
 enters the structure resolver; the log shows `pull` with "No blocks moved" instead of a red failure.
 
+Repeated identical failures from the same piston within **10 ticks (0.5 s)** are merged into one line:
+machines often update a piston several times in a single tick, which would otherwise log the same
+failure twice.
+
 ```bash
 /log pistonMonitor                              # subscribe yourself
 /execute as Bot1 run log pistonMonitor          # subscribe a player / fake player
