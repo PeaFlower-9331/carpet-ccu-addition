@@ -136,7 +136,7 @@ public final class CcuRules {
 	 * 测试用群号：客户端连上时自动往这个群发一条测试消息，设 0 关闭。
 	 */
 	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
-	public static long oneBotTestGroup = 1042567105L;
+	public static long oneBotTestGroup = 0L;
 
 	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
 	public static String oneBotTestMessage = "【Carpet CCU】OneBot WebSocket 服务端已连接 ✔";

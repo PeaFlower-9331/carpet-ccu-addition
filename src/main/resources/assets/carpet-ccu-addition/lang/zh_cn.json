@@ -78,7 +78,7 @@
 	"carpet.rule.oneBotWsToken.name": "OneBot Token",
 	"carpet.rule.oneBotWsToken.desc": "连接校验用的 access token，对应 OneBot 的 Authorization: Bearer；留空表示不校验（不建议）。",
 	"carpet.rule.oneBotTestGroup.name": "OneBot 测试群号",
-	"carpet.rule.oneBotTestGroup.desc": "OneBot 客户端连上时自动向这个群发一条测试消息，设 0 关闭。",
+	"carpet.rule.oneBotTestGroup.desc": "OneBot 客户端连上时自动向这个群发一条测试消息，默认 0（关闭）；测试时填自己的群号。",
 	"carpet.rule.oneBotTestMessage.name": "OneBot 测试消息",
 	"carpet.rule.oneBotTestMessage.desc": "连接测试时发送的文本内容。",
 	"carpet.rule.oneBotTestTodo.name": "OneBot 测试群待办",

@@ -78,7 +78,7 @@
 	"carpet.rule.oneBotWsToken.name": "OneBot token",
 	"carpet.rule.oneBotWsToken.desc": "Access token checked on connect (OneBot Authorization: Bearer header); empty means no check (not recommended).",
 	"carpet.rule.oneBotTestGroup.name": "OneBot test group",
-	"carpet.rule.oneBotTestGroup.desc": "When a OneBot client connects, send a test message to this group. Set 0 to disable.",
+	"carpet.rule.oneBotTestGroup.desc": "When a OneBot client connects, send a test message to this group. Default 0 (disabled); set your own group id when testing.",
 	"carpet.rule.oneBotTestMessage.name": "OneBot test message",
 	"carpet.rule.oneBotTestMessage.desc": "Text sent by the connection test.",
 	"carpet.rule.oneBotTestTodo.name": "OneBot test group todo",
