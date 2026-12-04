@@ -4,6 +4,7 @@ import carpet.CarpetExtension;
 import carpet.CarpetServer;
 import carpet.api.settings.Rule;
 import carpet.utils.Translations;
+import carpet.patches.EntityPlayerMPFake;
 import com.ccu.addition.command.BatchPlayerActionCommand;
 import com.ccu.addition.command.LoadRangeCommand;
 import com.ccu.addition.feature.FakePlayerChunkLoader;
@@ -130,6 +131,33 @@ public class CcuServer implements CarpetExtension {
 		debug("玩家登录：%s", player.getScoreboardName());
 		// 假人重新上线（GCA 假人驻留 / TIS rejoin）后回到原来的载具
 		FakePlayerRideRestore.onLogin(player);
+		// 有些附属会在开服后重建 /playerManager 命令树，把批量动作覆盖掉；
+		// 真人登录时复查一次并单独给他重发命令树，保证 Tab 补全里能看到 use 这些动作
+		if (!(player instanceof EntityPlayerMPFake) && player.level().getServer() != null) {
+			refreshCommandsFor(player.level().getServer(), player);
+		}
+	}
+
+	/**
+	 * 登录时复查挂载并只给该玩家重发命令树（不打扰其他在线玩家）。
+	 */
+	private void refreshCommandsFor(MinecraftServer server, ServerPlayer player) {
+		boolean batch = BatchPlayerActionCommand.attachToBatchCommand(server) > 0;
+		boolean load = LoadRangeCommand.attachToPlayerCommand(server) > 0;
+		if (batch) {
+			commandsAttached = true;
+		}
+		if (load) {
+			loadRangeAttached = true;
+		}
+		if (!batch && !load) {
+			return;
+		}
+		try {
+			server.getCommands().sendCommands(player);
+		} catch (Throwable e) {
+			LOGGER.warn("给 {} 重发命令树失败", player.getScoreboardName(), e);
+		}
 	}
 
 	@Override
