@@ -95,6 +95,11 @@ jar {
 	from(rootProject.file('LICENSE')) {
 		rename { "${it}_${project.archives_base_name}" }
 	}
+	exclude 'org/carpetorgaddition/**'
+}
+
+tasks.named('sourcesJar') {
+	exclude 'org/carpetorgaddition/**'
 }
 
 publishing {

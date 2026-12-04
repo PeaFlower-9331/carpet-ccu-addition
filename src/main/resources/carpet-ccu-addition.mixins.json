@@ -12,7 +12,8 @@
 		"block.BlockStateBaseMixin",
 		"block.BuddingAmethystBlockMixin",
 		"block.PistonBaseBlockMixin",
-		"player.PlayerListMixin"
+		"player.PlayerListMixin",
+		"compat.BatchSpawnTaskMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

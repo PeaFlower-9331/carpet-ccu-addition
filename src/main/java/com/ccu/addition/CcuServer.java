@@ -7,6 +7,7 @@ import carpet.utils.Translations;
 import com.ccu.addition.command.BatchPlayerActionCommand;
 import com.ccu.addition.command.LoadRangeCommand;
 import com.ccu.addition.feature.FakePlayerChunkLoader;
+import com.ccu.addition.feature.FakePlayerJoinControl;
 import com.ccu.addition.feature.FakePlayerRideRestore;
 import com.ccu.addition.feature.ItemChunkLoader;
 import com.ccu.addition.feature.MinecartChunkLoader;
