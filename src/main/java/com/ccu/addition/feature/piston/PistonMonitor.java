@@ -11,6 +11,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
@@ -24,8 +25,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -55,6 +58,16 @@ public final class PistonMonitor {
 	private static final Map<String, Long> LAST_REPORT = new LinkedHashMap<>();
 
 	private static boolean enabled = false;
+
+	/**
+	 * 1 tick 内推出失败超过这个数量就跳过上报；0 表示不启用阈值。
+	 */
+	private static int burstThreshold = 0;
+
+	private static long pendingTick = Long.MIN_VALUE;
+	private static int pendingPushFailures = 0;
+	private static MinecraftServer pendingServer;
+	private static final List<Component> PENDING = new ArrayList<>();
 
 	private PistonMonitor() {
 	}
@@ -92,6 +105,53 @@ public final class PistonMonitor {
 
 	public static boolean isEnabled() {
 		return enabled;
+	}
+
+	public static int burstThreshold() {
+		return burstThreshold;
+	}
+
+	public static void setBurstThreshold(int value) {
+		burstThreshold = Math.max(0, value);
+		save();
+	}
+
+	/**
+	 * 每个游戏刻开头调用：把上一刻攒下的上报发出去（或按阈值丢弃）。
+	 */
+	public static void onTick() {
+		flushPending();
+	}
+
+	private static void bufferFailure(Level level, Component message) {
+		long tick = level.getGameTime();
+		if (tick != pendingTick) {
+			flushPending();
+			pendingTick = tick;
+			pendingPushFailures = 0;
+			PENDING.clear();
+		}
+		pendingPushFailures++;
+		pendingServer = level.getServer();
+		PENDING.add(message);
+	}
+
+	private static void flushPending() {
+		if (PENDING.isEmpty()) {
+			pendingTick = Long.MIN_VALUE;
+			return;
+		}
+		if (burstThreshold > 0 && pendingPushFailures > burstThreshold) {
+			CcuServer.debug("活塞监测：1 刻内 %d 次推出失败，超过阈值 %d，跳过 %d 条上报",
+					pendingPushFailures, burstThreshold, PENDING.size());
+		} else {
+			for (Component message : PENDING) {
+				deliver(message, pendingServer);
+			}
+		}
+		PENDING.clear();
+		pendingPushFailures = 0;
+		pendingTick = Long.MIN_VALUE;
 	}
 
 	public static void setEnabled(boolean value) {
@@ -187,7 +247,11 @@ public final class PistonMonitor {
 				.append(Component.literal(" @ " + pistonPos.toShortString() + " 朝向=" + facing.getName()
 						+ " 原因：" + describe(reason, level)
 						+ (upsideDownWater ? "（下方是含水方块）" : "")).withStyle(ChatFormatting.WHITE));
-		notifyAll(level, message);
+		if (extend) {
+			bufferFailure(level, message);
+		} else {
+			deliver(message, level.getServer());
+		}
 	}
 
 	private static boolean isWaterloggedBelow(ServerLevel level, BlockPos pistonPos) {
@@ -228,9 +292,12 @@ public final class PistonMonitor {
 		return false;
 	}
 
-	private static void notifyAll(ServerLevel level, Component message) {
+	private static void deliver(Component message, MinecraftServer server) {
 		CcuServer.LOGGER.info(message.getString());
-		for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+		if (server == null) {
+			return;
+		}
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			if (player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
 				player.sendSystemMessage(message);
 			}
@@ -251,6 +318,7 @@ public final class PistonMonitor {
 				return;
 			}
 			enabled = root.has("enabled") && root.get("enabled").getAsBoolean();
+			burstThreshold = root.has("burstThreshold") ? Math.max(0, root.get("burstThreshold").getAsInt()) : 0;
 			JsonArray regions = root.getAsJsonArray("regions");
 			if (regions != null) {
 				for (JsonElement element : regions) {
@@ -273,6 +341,7 @@ public final class PistonMonitor {
 	public static void save() {
 		JsonObject root = new JsonObject();
 		root.addProperty("enabled", enabled);
+		root.addProperty("burstThreshold", burstThreshold);
 		JsonArray regions = new JsonArray();
 		for (Region region : REGIONS.values()) {
 			JsonObject object = new JsonObject();

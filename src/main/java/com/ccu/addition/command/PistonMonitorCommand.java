@@ -2,6 +2,7 @@ package com.ccu.addition.command;
 
 import com.ccu.addition.feature.piston.PistonMonitor;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.ChatFormatting;
@@ -50,6 +51,23 @@ public final class PistonMonitorCommand {
 					return 1;
 				}))
 				.then(Commands.literal("status").executes(context -> status(context.getSource())))
+				.then(Commands.literal("threshold")
+						.executes(context -> {
+							context.getSource().sendSuccess(() -> Component.literal(
+									"活塞监测器：1 刻内推出失败阈值=" + PistonMonitor.burstThreshold()
+											+ (PistonMonitor.burstThreshold() > 0 ? "" : "（未启用）")), false);
+							return 1;
+						})
+						.then(Commands.argument("value", IntegerArgumentType.integer(0, 10000))
+								.executes(context -> {
+									int value = IntegerArgumentType.getInteger(context, "value");
+									PistonMonitor.setBurstThreshold(value);
+									context.getSource().sendSuccess(() -> Component.literal(
+											value > 0
+													? "活塞监测器：1 刻内推出失败超过 " + value + " 次时跳过上报"
+													: "活塞监测器：已关闭推出失败阈值"), true);
+									return 1;
+								})))
 				.then(Commands.literal("area")
 						.then(Commands.literal("list").executes(context -> list(context.getSource())))
 						.then(Commands.literal("add")
@@ -78,7 +96,8 @@ public final class PistonMonitorCommand {
 		source.sendSuccess(() -> Component.literal("活塞监测器：")
 				.append(Component.literal(PistonMonitor.isEnabled() ? "已开启" : "已关闭")
 						.withStyle(PistonMonitor.isEnabled() ? ChatFormatting.GREEN : ChatFormatting.GRAY))
-				.append(Component.literal("，选区 " + PistonMonitor.regions().size() + " 个")), false);
+				.append(Component.literal("，选区 " + PistonMonitor.regions().size() + " 个"
+						+ "，阈值 " + PistonMonitor.burstThreshold())), false);
 		return 1;
 	}
 

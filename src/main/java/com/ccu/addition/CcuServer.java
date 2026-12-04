@@ -112,6 +112,8 @@ public class CcuServer implements CarpetExtension {
 	public void onTick(MinecraftServer server) {
 		// 每游戏刻最先执行一次。后续按刻处理的功能写在这里，
 		// 注意它每 tick 都会跑，不要在这里做重活。
+		// 活塞监测器：把上一刻攒下的推出失败上报发出去（超过阈值则丢弃）
+		PistonMonitor.onTick();
 		if ((!commandsAttached || !loadRangeAttached)
 				&& attachAttempts < MAX_ATTACH_ATTEMPTS
 				&& server.getTickCount() % ATTACH_RETRY_INTERVAL == 0) {

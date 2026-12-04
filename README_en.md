@@ -154,6 +154,7 @@ Managed with `/pistonmonitor` (requires permission level 2 / OP):
 | `/pistonmonitor area remove <name>` | remove a region |
 | `/pistonmonitor area list` | list regions |
 | `/pistonmonitor area direction <name> <ew\|ns>` | change a region's axis |
+| `/pistonmonitor threshold <count>` | skip reports when more than this many push failures happen in one tick (0 = off, default 0) |
 
 What is monitored (inside regions only):
 
@@ -161,6 +162,7 @@ What is monitored (inside regions only):
 - **Downward sticky pistons** that **fail to push** when the block below is waterlogged
 
 Failures are sent to online OPs and written to the console; the same piston is reported at most once per 10 ticks.
+When more than the configured threshold (default 0 = unlimited) of push failures happen in one tick, the whole batch is dropped to avoid spam.
 The enabled flag and regions are stored in `config/carpet-ccu-addition/piston-monitor.json` and survive restarts.
 
 ```bash

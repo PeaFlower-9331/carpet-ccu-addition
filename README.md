@@ -152,13 +152,15 @@
 | `/pistonmonitor area remove <名字>` | 删除选区 |
 | `/pistonmonitor area list` | 列出所有选区 |
 | `/pistonmonitor area direction <名字> <ew\|ns>` | 修改选区的方向轴 |
+| `/pistonmonitor threshold <次数>` | 1 刻内推出失败超过该数量时跳过上报（0 = 关闭，默认 0） |
 
 监测内容（都只在选区内生效）：
 
 - **粘性活塞**，朝向为选区配置的轴（`ew` = 东/西，`ns` = 南/北），**推出或拉回失败**时上报
 - **向下的粘性活塞**，**推出失败**且下方方块是含水方块（`waterlogged=true`）时上报
 
-失败消息会发给在线 OP 并写入控制台，同一个活塞 10 刻内只报一次；开关与选区保存在
+失败消息会发给在线 OP 并写入控制台，同一个活塞 10 刻内只报一次；
+1 刻内推出失败超过阈值（默认 0，即不限制）时整批跳过上报，避免机器被拆时刷屏；开关与选区保存在
 `config/carpet-ccu-addition/piston-monitor.json`，重启后保留。
 
 ```bash
