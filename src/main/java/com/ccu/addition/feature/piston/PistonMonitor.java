@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -167,6 +168,13 @@ public final class PistonMonitor {
 		}
 
 		PistonResolveContext.FailureReason reason = PistonResolveContext.getFailureReason();
+		// 粘液块结构解析时，相邻的 moving_piston 会被当成不可推方块，
+		// 这是动画期间的正常现象，不是真失败（与 Igny 的处理一致）
+		if (reason != null && reason.type == PistonResolveContext.FailureType.UNPUSHABLE_BLOCK
+				&& reason.blockPos != null
+				&& level.getBlockState(reason.blockPos).is(Blocks.MOVING_PISTON)) {
+			return;
+		}
 		String kind = (extend ? "push" : "pull") + (upsideDownWater ? "|water" : "");
 		if (isDuplicate(level, pistonPos, kind)) {
 			return;
