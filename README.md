@@ -153,6 +153,8 @@
 | `/pistonmonitor area list` | 列出所有选区 |
 | `/pistonmonitor area direction <名字> <ew\|ns>` | 修改选区的方向轴 |
 | `/pistonmonitor threshold <次数>` | 1 刻内推出失败超过该数量时跳过上报（0 = 关闭，默认 0） |
+| `/pistonmonitor skipActivePiston <true\|false>` | 屏蔽由已激活活塞 / 活塞头造成的失败（默认 false） |
+| `/pistonmonitor skipNearIronBars <true\|false>` | 失败方块周围 5×5×5 内有铁栏杆时跳过（默认 false） |
 
 监测内容（都只在选区内生效）：
 

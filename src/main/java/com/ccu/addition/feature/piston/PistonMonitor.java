@@ -64,6 +64,12 @@ public final class PistonMonitor {
 	 */
 	private static int burstThreshold = 0;
 
+	/** 屏蔽由已激活活塞 / 活塞头造成的失败。 */
+	private static boolean skipActivePiston = false;
+
+	/** 失败方块 5×5×5 范围内有铁栏杆时跳过上报。 */
+	private static boolean skipNearIronBars = false;
+
 	private static long pendingTick = Long.MIN_VALUE;
 	private static int pendingPushFailures = 0;
 	private static MinecraftServer pendingServer;
@@ -113,6 +119,24 @@ public final class PistonMonitor {
 
 	public static void setBurstThreshold(int value) {
 		burstThreshold = Math.max(0, value);
+		save();
+	}
+
+	public static boolean skipActivePiston() {
+		return skipActivePiston;
+	}
+
+	public static void setSkipActivePiston(boolean value) {
+		skipActivePiston = value;
+		save();
+	}
+
+	public static boolean skipNearIronBars() {
+		return skipNearIronBars;
+	}
+
+	public static void setSkipNearIronBars(boolean value) {
+		skipNearIronBars = value;
 		save();
 	}
 
@@ -235,6 +259,15 @@ public final class PistonMonitor {
 				&& level.getBlockState(reason.blockPos).is(Blocks.MOVING_PISTON)) {
 			return;
 		}
+		BlockPos failurePos = reason != null && reason.blockPos != null
+				? reason.blockPos
+				: pistonPos.relative(facing);
+		if (skipActivePiston && isActivePiston(level, failurePos)) {
+			return;
+		}
+		if (skipNearIronBars && hasIronBarsNear(level, failurePos)) {
+			return;
+		}
 		String kind = (extend ? "push" : "pull") + (upsideDownWater ? "|water" : "");
 		if (isDuplicate(level, pistonPos, kind)) {
 			return;
@@ -252,6 +285,29 @@ public final class PistonMonitor {
 		} else {
 			deliver(message, level.getServer());
 		}
+	}
+
+	private static boolean isActivePiston(ServerLevel level, BlockPos pos) {
+		BlockState state = level.getBlockState(pos);
+		if (state.is(Blocks.MOVING_PISTON) || state.is(Blocks.PISTON_HEAD)) {
+			return true;
+		}
+		return (state.is(Blocks.PISTON) || state.is(Blocks.STICKY_PISTON))
+				&& state.hasProperty(BlockStateProperties.EXTENDED)
+				&& state.getValue(BlockStateProperties.EXTENDED);
+	}
+
+	private static boolean hasIronBarsNear(ServerLevel level, BlockPos center) {
+		for (int dx = -2; dx <= 2; dx++) {
+			for (int dy = -2; dy <= 2; dy++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					if (level.getBlockState(center.offset(dx, dy, dz)).is(Blocks.IRON_BARS)) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	private static boolean isWaterloggedBelow(ServerLevel level, BlockPos pistonPos) {
@@ -319,6 +375,8 @@ public final class PistonMonitor {
 			}
 			enabled = root.has("enabled") && root.get("enabled").getAsBoolean();
 			burstThreshold = root.has("burstThreshold") ? Math.max(0, root.get("burstThreshold").getAsInt()) : 0;
+			skipActivePiston = root.has("skipActivePiston") && root.get("skipActivePiston").getAsBoolean();
+			skipNearIronBars = root.has("skipNearIronBars") && root.get("skipNearIronBars").getAsBoolean();
 			JsonArray regions = root.getAsJsonArray("regions");
 			if (regions != null) {
 				for (JsonElement element : regions) {
@@ -342,6 +400,8 @@ public final class PistonMonitor {
 		JsonObject root = new JsonObject();
 		root.addProperty("enabled", enabled);
 		root.addProperty("burstThreshold", burstThreshold);
+		root.addProperty("skipActivePiston", skipActivePiston);
+		root.addProperty("skipNearIronBars", skipNearIronBars);
 		JsonArray regions = new JsonArray();
 		for (Region region : REGIONS.values()) {
 			JsonObject object = new JsonObject();

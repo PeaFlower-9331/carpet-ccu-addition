@@ -2,6 +2,7 @@ package com.ccu.addition.command;
 
 import com.ccu.addition.feature.piston.PistonMonitor;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -51,6 +52,34 @@ public final class PistonMonitorCommand {
 					return 1;
 				}))
 				.then(Commands.literal("status").executes(context -> status(context.getSource())))
+				.then(Commands.literal("skipActivePiston")
+						.executes(context -> {
+							context.getSource().sendSuccess(() -> Component.literal("活塞监测器：屏蔽激活活塞/活塞头="
+									+ PistonMonitor.skipActivePiston()), false);
+							return 1;
+						})
+						.then(Commands.argument("value", BoolArgumentType.bool())
+								.executes(context -> {
+									boolean value = BoolArgumentType.getBool(context, "value");
+									PistonMonitor.setSkipActivePiston(value);
+									context.getSource().sendSuccess(() -> Component.literal(
+											"活塞监测器：屏蔽激活活塞/活塞头=" + value), true);
+									return 1;
+								})))
+				.then(Commands.literal("skipNearIronBars")
+						.executes(context -> {
+							context.getSource().sendSuccess(() -> Component.literal("活塞监测器：铁栏杆附近跳过="
+									+ PistonMonitor.skipNearIronBars()), false);
+							return 1;
+						})
+						.then(Commands.argument("value", BoolArgumentType.bool())
+								.executes(context -> {
+									boolean value = BoolArgumentType.getBool(context, "value");
+									PistonMonitor.setSkipNearIronBars(value);
+									context.getSource().sendSuccess(() -> Component.literal(
+											"活塞监测器：铁栏杆附近跳过=" + value), true);
+									return 1;
+								})))
 				.then(Commands.literal("threshold")
 						.executes(context -> {
 							context.getSource().sendSuccess(() -> Component.literal(
@@ -97,7 +126,9 @@ public final class PistonMonitorCommand {
 				.append(Component.literal(PistonMonitor.isEnabled() ? "已开启" : "已关闭")
 						.withStyle(PistonMonitor.isEnabled() ? ChatFormatting.GREEN : ChatFormatting.GRAY))
 				.append(Component.literal("，选区 " + PistonMonitor.regions().size() + " 个"
-						+ "，阈值 " + PistonMonitor.burstThreshold())), false);
+						+ "，阈值 " + PistonMonitor.burstThreshold()
+						+ "，屏蔽激活活塞=" + PistonMonitor.skipActivePiston()
+						+ "，铁栏杆跳过=" + PistonMonitor.skipNearIronBars())), false);
 		return 1;
 	}
 
