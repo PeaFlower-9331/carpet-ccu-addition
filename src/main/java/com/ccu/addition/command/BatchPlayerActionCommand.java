@@ -119,8 +119,11 @@ public final class BatchPlayerActionCommand {
 		}
 		warnedNoBatch = false;
 
+		boolean complete = false;
 		for (BatchGroup group : groups) {
 			int added = 0;
+			int expected = 0;
+			int present = 0;
 			for (CommandNode<CommandSourceStack> action : actions.getChildren()) {
 				if (!(action instanceof LiteralCommandNode<CommandSourceStack> literal)) {
 					continue;
@@ -129,8 +132,10 @@ public final class BatchPlayerActionCommand {
 				if (NOT_BATCHABLE.contains(name)) {
 					continue;
 				}
+				expected++;
 				// Carpet Org 自己已经有 spawn / kill / drop / trial，保留它的实现
 				if (group.actions().getChild(name) != null) {
+					present++;
 					continue;
 				}
 				CommandNode<CommandSourceStack> copy = copyForBatch(literal);
@@ -139,13 +144,19 @@ public final class BatchPlayerActionCommand {
 				}
 				group.actions().addChild(copy);
 				added++;
+				present++;
 			}
 			if (added > 0) {
 				CcuServer.LOGGER.info("已把 {} 个批量动作并入 /{} batch：/{} batch <前缀> <起始> <结束> <动作>",
 						added, group.command(), group.command());
 			}
+			// 只有“该挂的都挂上了”才算完成；/player 动作还没建好时要继续重试，
+			// 否则会提前把 commandsAttached 置位，后面的重试就不再补挂了
+			if (expected > 0 && present == expected) {
+				complete = true;
+			}
 		}
-		return 1;
+		return complete ? 1 : 0;
 	}
 
 	/**
