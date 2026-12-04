@@ -42,7 +42,7 @@ public abstract class PistonBaseBlockMonitorMixin {
 		try {
 			boolean result = original.call(resolver);
 			if (!result && level instanceof ServerLevel serverLevel) {
-				PistonMonitor.onFailure(serverLevel, pos, state.getValue(PistonBaseBlock.FACING), true, this.isSticky);
+				PistonMonitor.onFailure(serverLevel, pos, state.getValue(PistonBaseBlock.FACING), true, this.isSticky, resolver);
 			}
 			return result;
 		} finally {
@@ -66,7 +66,7 @@ public abstract class PistonBaseBlockMonitorMixin {
 		try {
 			boolean result = original.call(resolver);
 			if (!result && level instanceof ServerLevel serverLevel) {
-				PistonMonitor.onFailure(serverLevel, pos, direction, false, this.isSticky);
+				PistonMonitor.onFailure(serverLevel, pos, direction, false, this.isSticky, resolver);
 			}
 			return result;
 		} finally {

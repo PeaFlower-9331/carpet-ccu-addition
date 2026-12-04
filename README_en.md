@@ -155,7 +155,7 @@ Managed with `/pistonmonitor` (requires permission level 2 / OP):
 | `/pistonmonitor area list` | list regions |
 | `/pistonmonitor area direction <name> <ew\|ns>` | change a region's axis |
 | `/pistonmonitor threshold <count>` | skip reports when more than this many push failures happen in one tick (0 = off, default 0) |
-| `/pistonmonitor skipActivePiston <true\|false>` | skip failures caused by an active piston / piston head (default false) |
+| `/pistonmonitor skipActivePiston <true\|false>` | skip failures caused by an active piston / piston head, including active pistons inside the pushed structure (default false) |
 | `/pistonmonitor skipNearIronBars <true\|false>` | skip when iron bars exist within 5×5×5 of the failing block (default false) |
 
 What is monitored (inside regions only):

@@ -19,6 +19,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.io.IOException;
@@ -232,7 +233,8 @@ public final class PistonMonitor {
 	 *
 	 * @param extend true = 推出失败，false = 拉回失败
 	 */
-	public static void onFailure(ServerLevel level, BlockPos pistonPos, Direction facing, boolean extend, boolean sticky) {
+	public static void onFailure(ServerLevel level, BlockPos pistonPos, Direction facing, boolean extend, boolean sticky,
+	                            PistonStructureResolver resolver) {
 		if (!enabled || !sticky) {
 			return;
 		}
@@ -259,7 +261,8 @@ public final class PistonMonitor {
 		BlockPos failurePos = reason != null && reason.blockPos != null
 				? reason.blockPos
 				: pistonPos.relative(facing);
-		if (extend && skipActivePiston && isActivePiston(level, failurePos)) {
+		if (extend && skipActivePiston
+				&& (isActivePiston(level, failurePos) || structureHasActivePiston(level, resolver))) {
 			return;
 		}
 		if (skipNearIronBars && hasIronBarsNear(level, failurePos)) {
@@ -282,6 +285,21 @@ public final class PistonMonitor {
 		} else {
 			deliver(message, level.getServer());
 		}
+	}
+
+	/**
+	 * 推动结构里是否包含激活的活塞 / 活塞头（例如两个活塞同时被触发）。
+	 */
+	private static boolean structureHasActivePiston(ServerLevel level, PistonStructureResolver resolver) {
+		if (resolver == null) {
+			return false;
+		}
+		for (BlockPos pos : resolver.getToPush()) {
+			if (isActivePiston(level, pos)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean isActivePiston(ServerLevel level, BlockPos pos) {
