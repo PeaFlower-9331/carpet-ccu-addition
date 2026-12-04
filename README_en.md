@@ -144,24 +144,29 @@ spot expires within 15 seconds.
 
 ## Piston monitor
 
-Subscribe with Carpet's built-in `/log pistonMonitor` (this is a logger, not a `/carpet` rule). Every piston
-push / pull / retract is shown above the hotbar:
+Managed with `/pistonmonitor` (requires permission level 2 / OP):
 
-- `[Piston] performed push.`: hover lists pushed and destroyed blocks with old → new positions
-- `[Sticky Piston] performed pull.`: hover lists the pulled blocks
-- `push failed.` / `pull failed.`: shown in red; hover explains whether it exceeded `pushLimit` or hit an unpushable block
-- `[Piston]` can be clicked to copy its coordinates
+| Command | Purpose |
+| --- | --- |
+| `/pistonmonitor on` / `off` | enable / disable monitoring |
+| `/pistonmonitor status` | show state and region count |
+| `/pistonmonitor area add <name> <x1 y1 z1> <x2 y2 z2> <ew\|ns>` | add a box region |
+| `/pistonmonitor area remove <name>` | remove a region |
+| `/pistonmonitor area list` | list regions |
+| `/pistonmonitor area direction <name> <ew\|ns>` | change a region's axis |
 
-Note: if the block directly in front of the piston is itself unpushable (e.g. obsidian), the log still
-shows a red `push failed`, with the blocking block coordinates in the hover text.
+What is monitored (inside regions only):
 
-Repeated identical failures from the same piston within **10 ticks (0.5 s)** are merged into one line:
-machines often update a piston several times in a single tick, which would otherwise log the same
-failure twice.
+- **Sticky pistons** facing along the configured axis (`ew` = east/west, `ns` = north/south) that **fail to push or pull**
+- **Downward sticky pistons** that **fail to push** when the block below is waterlogged
+
+Failures are sent to online OPs and written to the console; the same piston is reported at most once per 10 ticks.
+The enabled flag and regions are stored in `config/carpet-ccu-addition/piston-monitor.json` and survive restarts.
 
 ```bash
-/log pistonMonitor                              # subscribe yourself
-/execute as Bot1 run log pistonMonitor          # subscribe a player / fake player
+/pistonmonitor on
+/pistonmonitor area add farm 100 -60 100 140 -40 140 ew
+/pistonmonitor area list
 ```
 
 ## Transparent trial blocks (beta)

@@ -6,13 +6,16 @@ import carpet.api.settings.Rule;
 import carpet.utils.Translations;
 import com.ccu.addition.command.BatchPlayerActionCommand;
 import com.ccu.addition.command.LoadRangeCommand;
-import com.ccu.addition.logger.CcuLoggers;
+import com.ccu.addition.command.PistonMonitorCommand;
 import com.ccu.addition.feature.FakePlayerChunkLoader;
 import com.ccu.addition.feature.FakePlayerRideRestore;
 import com.ccu.addition.feature.ItemChunkLoader;
 import com.ccu.addition.feature.MinecartChunkLoader;
 import com.ccu.addition.feature.NightmarishBlockStore;
 import com.ccu.addition.feature.onebot.OneBotServer;
+import com.ccu.addition.feature.piston.PistonMonitor;
+import com.mojang.brigadier.CommandDispatcher;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
@@ -67,8 +70,8 @@ public class CcuServer implements CarpetExtension {
 	// ---------------------------------------------------------------- 生命周期
 
 	@Override
-	public void registerLoggers() {
-		CcuLoggers.register();
+	public void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+		PistonMonitorCommand.register(dispatcher);
 	}
 
 	@Override
@@ -90,6 +93,8 @@ public class CcuServer implements CarpetExtension {
 		NightmarishBlockStore.load();
 		// OneBot WebSocket 服务端（规则开启时启动）
 		OneBotServer.tick();
+		// 活塞监测器：读取开关与选区
+		PistonMonitor.load();
 		// 读取矿车锚点：重启后先把这些矿车所在区块加载起来，否则扫不到实体、加载器会一直空转
 		MinecartChunkLoader.loadAnchors();
 	}
@@ -154,6 +159,8 @@ public class CcuServer implements CarpetExtension {
 		NightmarishBlockStore.save();
 		// 关掉 OneBot WebSocket 服务端
 		OneBotServer.stop();
+		// 活塞监测器：落盘开关与选区
+		PistonMonitor.save();
 	}
 
 	@Override

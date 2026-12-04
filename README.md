@@ -142,22 +142,29 @@
 
 ## 活塞监测器
 
-用 Carpet 自带的 `/log pistonMonitor` 订阅（不是 `/carpet` 规则），活塞每次推出 / 拉回 / 收回都会显示在快捷栏上方：
+用 `/pistonmonitor` 命令管理（需要权限等级 2 / OP）：
 
-- `[活塞] 执行了 push。`：hover 列出被推动、被破坏的方块和「旧坐标 → 新坐标」
-- `[粘性活塞] 执行了 pull。`：hover 列出拉回的方块
-- `push failed。` / `pull failed。`：红色，hover 说明是超过 `pushLimit` 还是被不可推方块挡住
-- `[活塞]` 可点击复制坐标
+| 命令 | 作用 |
+| --- | --- |
+| `/pistonmonitor on` / `off` | 开关监测 |
+| `/pistonmonitor status` | 查看开关与选区数量 |
+| `/pistonmonitor area add <名字> <x1 y1 z1> <x2 y2 z2> <ew\|ns>` | 添加矩形选区 |
+| `/pistonmonitor area remove <名字>` | 删除选区 |
+| `/pistonmonitor area list` | 列出所有选区 |
+| `/pistonmonitor area direction <名字> <ew\|ns>` | 修改选区的方向轴 |
 
-注意：如果活塞前方第一格本身就是不可推方块（例如直接顶着黑曜石），日志会正常报红色的 `push failed`，
-hover 里会给出被挡住的方块坐标。
+监测内容（都只在选区内生效）：
 
-同一个活塞在 **10 刻（0.5 秒）内**重复的同类失败只会记一条：机器里活塞一刻内被多次邻居更新很常见，
-不去重会把同一次失败记成两条。
+- **粘性活塞**，朝向为选区配置的轴（`ew` = 东/西，`ns` = 南/北），**推出或拉回失败**时上报
+- **向下的粘性活塞**，**推出失败**且下方方块是含水方块（`waterlogged=true`）时上报
+
+失败消息会发给在线 OP 并写入控制台，同一个活塞 10 刻内只报一次；开关与选区保存在
+`config/carpet-ccu-addition/piston-monitor.json`，重启后保留。
 
 ```bash
-/log pistonMonitor                              # 自己订阅
-/execute as Bot1 run log pistonMonitor          # 给指定玩家/假人订阅
+/pistonmonitor on
+/pistonmonitor area add farm 100 -60 100 140 -40 140 ew
+/pistonmonitor area list
 ```
 
 ## 透明试炼方块（beta）

@@ -1,7 +1,7 @@
 package com.ccu.addition.mixin.block;
 
 import carpet.CarpetSettings;
-import com.ccu.addition.feature.piston.PistonLogger;
+import com.ccu.addition.feature.piston.PistonMonitor;
 import com.ccu.addition.feature.piston.PistonResolveContext;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -65,7 +65,7 @@ public abstract class PistonStructureResolverMixin {
 	                                     Direction direction, boolean allowDestroy, Direction pistonDirection,
 	                                     Operation<Boolean> original) {
 		boolean result = original.call(state, level, pos, direction, allowDestroy, pistonDirection);
-		if (!PistonLogger.isActive()) {
+		if (!PistonMonitor.isEnabled()) {
 			return result;
 		}
 		if (PistonResolveContext.isRecording() && !result && CCU_FIRST_FAILED.get() == null) {
@@ -76,7 +76,7 @@ public abstract class PistonStructureResolverMixin {
 
 	@Inject(method = "resolve", at = @At("RETURN"))
 	private void ccu$finishRecording(CallbackInfoReturnable<Boolean> cir) {
-		if (PistonLogger.isActive() && PistonResolveContext.isRecording()) {
+		if (PistonMonitor.isEnabled() && PistonResolveContext.isRecording()) {
 			if (!cir.getReturnValueZ() && PistonResolveContext.getFailureReason() == null) {
 				BlockPos failed = CCU_FIRST_FAILED.get();
 				if (failed != null) {
@@ -99,7 +99,7 @@ public abstract class PistonStructureResolverMixin {
 	 */
 	@Inject(method = "addBranchingBlocks", at = @At("RETURN"))
 	private void ccu$recordBranchingTooMany(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-		if (!PistonLogger.isActive() || !PistonResolveContext.isRecording()) {
+		if (!PistonMonitor.isEnabled() || !PistonResolveContext.isRecording()) {
 			return;
 		}
 		if (!cir.getReturnValueZ() && this.toPush.size() >= CarpetSettings.pushLimit) {
@@ -110,7 +110,7 @@ public abstract class PistonStructureResolverMixin {
 
 	@Inject(method = "addBlockLine", at = @At("RETURN"))
 	private void ccu$recordTooManyBlocks(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
-		if (!PistonLogger.isActive() || !PistonResolveContext.isRecording()) {
+		if (!PistonMonitor.isEnabled() || !PistonResolveContext.isRecording()) {
 			return;
 		}
 		if (!cir.getReturnValueZ()) {

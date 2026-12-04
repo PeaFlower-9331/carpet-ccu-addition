@@ -12,7 +12,7 @@
 		"block.BlockStateBaseMixin",
 		"block.BuddingAmethystBlockMixin",
 		"block.PistonBaseBlockMixin",
-		"block.PistonBaseBlockLogMixin",
+		"block.PistonBaseBlockMonitorMixin",
 		"block.PistonStructureResolverMixin"
 	],
 	"injectors": {
