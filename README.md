@@ -140,37 +140,6 @@
 每 20 刻按假人所在区块强制补票、从不撤票，所以多个假人半径重叠时不会互相把票删掉；
 假人移动或下线后，旧位置的票最多 15 秒自动过期。
 
-## 活塞监测器
-
-用 `/pistonmonitor` 命令管理（需要权限等级 2 / OP）：
-
-| 命令 | 作用 |
-| --- | --- |
-| `/pistonmonitor on` / `off` | 开关监测 |
-| `/pistonmonitor status` | 查看开关与选区数量 |
-| `/pistonmonitor area add <名字> <x1 y1 z1> <x2 y2 z2> <ew\|ns>` | 添加矩形选区 |
-| `/pistonmonitor area remove <名字>` | 删除选区 |
-| `/pistonmonitor area list` | 列出所有选区 |
-| `/pistonmonitor area direction <名字> <ew\|ns>` | 修改选区的方向轴 |
-| `/pistonmonitor threshold <次数>` | 1 刻内推出失败超过该数量时跳过上报（0 = 关闭，默认 0） |
-| `/pistonmonitor skipActivePiston <true\|false>` | 屏蔽由已激活活塞 / 活塞头造成的失败（含推动结构里带激活活塞的情况，默认 false） |
-| `/pistonmonitor skipNearIronBars <true\|false>` | 失败方块周围 5×5×5 内有铁栏杆时跳过（默认 false） |
-
-监测内容（都只在选区内生效）：
-
-- **粘性活塞**，朝向为选区配置的轴（`ew` = 东/西，`ns` = 南/北），**推出或拉回失败**时上报
-- **向下的粘性活塞**，**推出失败**且下方方块是含水方块（`waterlogged=true`）时上报
-
-失败消息会发给在线 OP 并写入控制台，同一个活塞 10 刻内只报一次；
-1 刻内推出失败超过阈值（默认 0，即不限制）时整批跳过上报，避免机器被拆时刷屏；开关与选区保存在
-`config/carpet-ccu-addition/piston-monitor.json`，重启后保留。
-
-```bash
-/pistonmonitor on
-/pistonmonitor area add farm 100 -60 100 140 -40 140 ew
-/pistonmonitor area list
-```
-
 ## 透明试炼方块（beta）
 
 把宝库、不祥宝库、试炼刷怪笼、紫水晶母岩变成幽灵方块：抗爆、不可破坏、不导电、非玩家实体可穿过，

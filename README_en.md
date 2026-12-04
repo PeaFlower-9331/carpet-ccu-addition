@@ -142,37 +142,6 @@ Tickets are force-added at the bot's current chunk every 20 ticks and never remo
 overlapping radii can no longer drop each other's ticket. After a bot moves or logs out, the old
 spot expires within 15 seconds.
 
-## Piston monitor
-
-Managed with `/pistonmonitor` (requires permission level 2 / OP):
-
-| Command | Purpose |
-| --- | --- |
-| `/pistonmonitor on` / `off` | enable / disable monitoring |
-| `/pistonmonitor status` | show state and region count |
-| `/pistonmonitor area add <name> <x1 y1 z1> <x2 y2 z2> <ew\|ns>` | add a box region |
-| `/pistonmonitor area remove <name>` | remove a region |
-| `/pistonmonitor area list` | list regions |
-| `/pistonmonitor area direction <name> <ew\|ns>` | change a region's axis |
-| `/pistonmonitor threshold <count>` | skip reports when more than this many push failures happen in one tick (0 = off, default 0) |
-| `/pistonmonitor skipActivePiston <true\|false>` | skip failures caused by an active piston / piston head, including active pistons inside the pushed structure (default false) |
-| `/pistonmonitor skipNearIronBars <true\|false>` | skip when iron bars exist within 5×5×5 of the failing block (default false) |
-
-What is monitored (inside regions only):
-
-- **Sticky pistons** facing along the configured axis (`ew` = east/west, `ns` = north/south) that **fail to push or pull**
-- **Downward sticky pistons** that **fail to push** when the block below is waterlogged
-
-Failures are sent to online OPs and written to the console; the same piston is reported at most once per 10 ticks.
-When more than the configured threshold (default 0 = unlimited) of push failures happen in one tick, the whole batch is dropped to avoid spam.
-The enabled flag and regions are stored in `config/carpet-ccu-addition/piston-monitor.json` and survive restarts.
-
-```bash
-/pistonmonitor on
-/pistonmonitor area add farm 100 -60 100 140 -40 140 ew
-/pistonmonitor area list
-```
-
 ## Transparent trial blocks (beta)
 
 Turns vaults, ominous vaults, trial spawners and budding amethyst into ghost blocks: blast resistant,
