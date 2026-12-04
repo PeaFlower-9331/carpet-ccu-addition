@@ -232,7 +232,7 @@ public final class PistonMonitor {
 	 *
 	 * @param extend true = 推出失败，false = 拉回失败
 	 */
-	public static void onFailure(ServerLevel level, BlockPos pistonPos, boolean extend, boolean sticky) {
+	public static void onFailure(ServerLevel level, BlockPos pistonPos, Direction facing, boolean extend, boolean sticky) {
 		if (!enabled || !sticky) {
 			return;
 		}
@@ -240,11 +240,6 @@ public final class PistonMonitor {
 		if (region == null) {
 			return;
 		}
-		BlockState state = level.getBlockState(pistonPos);
-		if (!(state.getBlock() instanceof PistonBaseBlock) || !state.hasProperty(PistonBaseBlock.FACING)) {
-			return;
-		}
-		Direction facing = state.getValue(PistonBaseBlock.FACING);
 		boolean upsideDownWater = facing == Direction.DOWN && extend && isWaterloggedBelow(level, pistonPos);
 		boolean axisHit = region.axis().matches(facing);
 		if (!upsideDownWater && !axisHit) {
@@ -254,7 +249,9 @@ public final class PistonMonitor {
 		PistonResolveContext.FailureReason reason = PistonResolveContext.getFailureReason();
 		// 粘液块结构解析时，相邻的 moving_piston 会被当成不可推方块，
 		// 这是动画期间的正常现象，不是真失败（与 Igny 的处理一致）
-		if (reason != null && reason.type == PistonResolveContext.FailureType.UNPUSHABLE_BLOCK
+		// 只对推出失败忽略 moving_piston：推粘液块时相邻动画方块是误报；
+		// 收回失败如果卡在活塞头/移动方块上，是真正收不回来，要继续上报
+		if (extend && reason != null && reason.type == PistonResolveContext.FailureType.UNPUSHABLE_BLOCK
 				&& reason.blockPos != null
 				&& level.getBlockState(reason.blockPos).is(Blocks.MOVING_PISTON)) {
 			return;
@@ -262,7 +259,7 @@ public final class PistonMonitor {
 		BlockPos failurePos = reason != null && reason.blockPos != null
 				? reason.blockPos
 				: pistonPos.relative(facing);
-		if (skipActivePiston && isActivePiston(level, failurePos)) {
+		if (extend && skipActivePiston && isActivePiston(level, failurePos)) {
 			return;
 		}
 		if (skipNearIronBars && hasIronBarsNear(level, failurePos)) {

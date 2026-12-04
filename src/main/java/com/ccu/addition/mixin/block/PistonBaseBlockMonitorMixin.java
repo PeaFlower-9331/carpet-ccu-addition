@@ -6,10 +6,12 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -34,12 +36,13 @@ public abstract class PistonBaseBlockMonitorMixin {
 	)
 	private boolean ccu$onPushResolve(PistonStructureResolver resolver, Operation<Boolean> original,
 	                                   @Local(argsOnly = true) Level level,
-	                                   @Local(argsOnly = true) BlockPos pos) {
+	                                   @Local(argsOnly = true) BlockPos pos,
+	                                   @Local(argsOnly = true) BlockState state) {
 		PistonResolveContext.startRecording();
 		try {
 			boolean result = original.call(resolver);
 			if (!result && level instanceof ServerLevel serverLevel) {
-				PistonMonitor.onFailure(serverLevel, pos, true, this.isSticky);
+				PistonMonitor.onFailure(serverLevel, pos, state.getValue(PistonBaseBlock.FACING), true, this.isSticky);
 			}
 			return result;
 		} finally {
@@ -54,6 +57,7 @@ public abstract class PistonBaseBlockMonitorMixin {
 	private boolean ccu$onPullResolve(PistonStructureResolver resolver, Operation<Boolean> original,
 	                                  @Local(argsOnly = true) Level level,
 	                                  @Local(argsOnly = true) BlockPos pos,
+	                                  @Local(argsOnly = true) Direction direction,
 	                                  @Local(argsOnly = true) boolean extend) {
 		if (extend) {
 			return original.call(resolver);
@@ -62,7 +66,7 @@ public abstract class PistonBaseBlockMonitorMixin {
 		try {
 			boolean result = original.call(resolver);
 			if (!result && level instanceof ServerLevel serverLevel) {
-				PistonMonitor.onFailure(serverLevel, pos, false, this.isSticky);
+				PistonMonitor.onFailure(serverLevel, pos, direction, false, this.isSticky);
 			}
 			return result;
 		} finally {
