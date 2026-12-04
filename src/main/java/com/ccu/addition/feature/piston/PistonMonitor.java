@@ -262,7 +262,9 @@ public final class PistonMonitor {
 				? reason.blockPos
 				: pistonPos.relative(facing);
 		if (extend && skipActivePiston
-				&& (isActivePiston(level, failurePos) || structureHasActivePiston(level, resolver))) {
+				&& (isActivePiston(level, failurePos)
+				|| (reason != null && reason.type == PistonResolveContext.FailureType.TOO_MANY_BLOCKS
+				&& structureHasActivePiston(level, resolver)))) {
 			return;
 		}
 		if (skipNearIronBars && hasIronBarsNear(level, failurePos)) {
