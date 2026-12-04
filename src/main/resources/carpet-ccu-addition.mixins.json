@@ -11,7 +11,8 @@
 		"block.BlockMixin",
 		"block.BlockStateBaseMixin",
 		"block.BuddingAmethystBlockMixin",
-		"block.PistonBaseBlockMixin"
+		"block.PistonBaseBlockMixin",
+		"player.PlayerListMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
