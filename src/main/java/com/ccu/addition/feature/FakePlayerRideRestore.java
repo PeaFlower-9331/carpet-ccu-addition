@@ -33,9 +33,8 @@ import java.util.UUID;
  *     <li>直接 {@code /player <名字> spawn}：本来就该下车，本类不处理（见下）。</li>
  * </ul>
  *
- * <p>原版 1.21.9 起把「玩家退出时骑着的载具」写进 playerdata 的 {@code RootVehicle}，
- * 并在登录流程里由 {@code PrepareSpawnTask} 调 {@code loadAndSpawnParentVehicle} 恢复。
- * 假人绕过整个登录流程，所以这一步永远不会发生——{@code RootVehicle} 只是躺在存档里。</p>
+ * <p>Carpet 在登录回调之后才加载 playerdata 和载具。提前读取目标 UUID，
+ * 在 TIS 或 GCA 完成位置调整后按需补上骑乘。普通 spawn 不登记。</p>
  *
  * <p>做法：假人登录时读它自己的 playerdata，取出 {@code RootVehicle.Attach}（载具的 UUID），
  * 然后等载具所在区块被加载出来，再把它骑回去。载具本身是普通实体，一直存在存档里，
@@ -77,7 +76,7 @@ public final class FakePlayerRideRestore {
 	 * 假人登录时调用：从 playerdata 里读出它上次骑的载具，登记成待恢复。
 	 */
 	public static void onLogin(ServerPlayer player) {
-		if (!CcuRules.fakePlayerRejoinKeepRiding) {
+		if (!CcuRules.fakePlayerRejoinKeepRiding || !(RejoinState.isRejoin() || RejoinState.isResident())) {
 			return;
 		}
 		if (!(player instanceof EntityPlayerMPFake)) {
@@ -103,6 +102,10 @@ public final class FakePlayerRideRestore {
 	 * 每刻推进一次待恢复项：区块加载是异步的，载具实体要等区块出来才查得到。
 	 */
 	public static void tick(MinecraftServer server) {
+		if (!CcuRules.fakePlayerRejoinKeepRiding) {
+			clear();
+			return;
+		}
 		if (PENDING.isEmpty()) {
 			return;
 		}
@@ -112,7 +115,7 @@ public final class FakePlayerRideRestore {
 		while (iterator.hasNext()) {
 			Map.Entry<UUID, Pending> entry = iterator.next();
 			ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
-			if (player == null) {
+			if (!(player instanceof EntityPlayerMPFake)) {
 				// 假人又下线了，不再等
 				iterator.remove();
 				continue;
@@ -157,6 +160,10 @@ public final class FakePlayerRideRestore {
 	 */
 	public static void forget(UUID playerId) {
 		PENDING.remove(playerId);
+	}
+
+	public static void clear() {
+		PENDING.clear();
 	}
 
 	// ---------------------------------------------------------------- 存档读取

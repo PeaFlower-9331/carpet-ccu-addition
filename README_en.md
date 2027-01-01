@@ -1,192 +1,139 @@
 # Carpet CCU Addition
 
-> [!WARNING]
-> **This mod is still under development.** Some features modify world data (vehicles, chunk tickets,
-> block restoration, fake player configs). **Back up your world** before use and test in a copy first.
+**[中文](README.md) · [English](README_en.md)** | [Latest release](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases/latest) · [Betas and older builds](https://github.com/PeaFlower-9331/carpet-ccu-addition-releases) · [Report an issue](https://github.com/PeaFlower-9331/carpet-ccu-addition/issues)
 
-[![License](https://img.shields.io/github/license/PeaFlower-9331/carpet-ccu-addition)](https://github.com/PeaFlower-9331/carpet-ccu-addition/blob/main/LICENSE)
-[![GitHub](https://img.shields.io/github/stars/PeaFlower-9331/carpet-ccu-addition?logo=github&label=GitHub)](https://github.com/PeaFlower-9331/carpet-ccu-addition)
-[![MC Versions](https://img.shields.io/badge/Minecraft-1.21.10%20%7C%201.21.11-00AF5C)](https://github.com/PeaFlower-9331/carpet-ccu-addition)
+A Fabric Carpet extension for server operators. Run fake players in batches, keep machines loaded and reduce frog AI work in froglight farms. Manage everything through `/carpet`.
 
-[中文](README.md) | **English**
+## Install 0.2.4
 
-A [Carpet Mod](https://github.com/gnembon/fabric-carpet) extension focused on **fake players** and **chunk loading**.
+| Minecraft | Server download | Carpet build | Rules |
+| --- | --- | --- | --- |
+| 1.21.11 | [1.21.11 JAR](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases/download/v0.2.4/carpet-ccu-addition-0.2.4-mc1.21.11.jar) | 1.4.193+v251211 | All 19 |
+| 1.21.10 | [1.21.10 JAR](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases/download/v0.2.4/carpet-ccu-addition-0.2.4-mc1.21.10.jar) | 1.4.188+v251016 | 18, excluding frog optimization |
 
-It does not change any vanilla behaviour by default; every feature is behind a rule.
+1. Stop the server and back up the world and `config/carpet-ccu-addition/`. **Coming from 0.2.3 or earlier? Read [Upgrade and rollback](#upgrade-and-rollback) first.**
+2. Use Java 21, [Fabric Loader](https://fabricmc.net/) and [Carpet](https://github.com/gnembon/fabric-carpet) for your Minecraft version. Replace the previous CCU JAR in the server's `mods/` folder with exactly one download from the table.
+3. Start the server and run `/carpet list CCU` as an operator. Profile preloading and ride restoration are enabled by default. Farm optimization, loaders, transparent blocks and OneBot start disabled.
 
-## Dependencies
+## Quick start
 
-| Name | Type | Link |
+| Goal | Command | Prerequisite |
 | --- | --- | --- |
-| Carpet Mod | Required | https://github.com/gnembon/fabric-carpet |
-| Fabric Loader | Required | https://fabricmc.net/ |
-| Carpet Org Addition | Optional (`batch action` needs it) | https://github.com/fcsailboat/Carpet-Org-Addition |
-| Carpet TIS Addition | Optional (`rejoin` and keeping the vehicle need it) | https://github.com/Fallen-Breath/fabric-carpet-tis-addition |
-| GugleCarpetAddition | Optional (fake player resident `fakePlayerResident`, works with vehicle restore) | https://github.com/Gu-ZT/gugle-carpet-addition |
+| Keep crowded frogs hunting in place | `/carpet frogFarmOptimization ai` | 1.21.11 and the conditions below |
+| Give bot1 a 16-chunk loading radius | `/player bot1 load 16` | bot1 online |
+| Have bot_1 through bot_45 attack every 5 ticks | `/playerManager batch bot 1 45 attack interval 5` | [Carpet Org Addition](https://github.com/fcsailboat/Carpet-Org-Addition) |
+| Load chunks with a regular minecart on a detector rail | `/carpet minecartChunkLoader true` | Default cart and rail types |
+| Keep a 3×3 area ticking temporarily | `/carpet namedItemChunkLoader true` | Drop an item renamed to `区块加载器` |
 
-## Supported versions
+Rule changes last for the current session. Use `/carpet setDefault <rule> <value>` to save a setting for the world and `/carpet removeDefault <rule>` to remove the saved setting.
 
-| Minecraft | Status |
-| --- | --- |
-| 1.21.11 | Primary target |
-| 1.21.10 | Built in parallel |
+## Froglight farms (1.21.11 only)
 
-## Versions
+**The first meal uses vanilla behavior.** Each frog must meet both conditions independently.
 
-Versions follow `X.Y.Z` and move through three channels per version:
+- It has eaten a size-one magma cube in the last 6000 game ticks, about five minutes at 20 TPS. Misses, slimes and other frogs' meals do not count.
+- At least five other living frogs are within an 8-block sphere, for six frogs including itself. Frogs with `NoAI` count toward density but never hunt.
 
-| Channel | Format | Example | Git tag | GitHub Release |
-| --- | --- | --- | --- | --- |
-| Beta (test) | `X.Y.Z-beta.N` | `0.1.0-beta14` | `v0.1.0-beta14` | releases repo (Pre-release) |
-| Preview (rc) | `X.Y.Z-rc.N` | `0.1.0-rc.1` | `v0.1.0-rc.1` | releases repo (Pre-release) |
-| Stable | `X.Y.Z` | `0.1.0` | `v0.1.0` | main + releases repo (Latest) |
-
-- A version goes beta → rc → stable. After a stable release, bump `Z` for changes
-  (or `Y` for new features) and restart at `-beta.1`.
-- Beta and rc releases may change behaviour; stable releases are bug fixes and compatibility
-  work only, keeping rule names and semantics stable.
-- `-rc.N` means release candidate (preview); like betas it is marked as Pre-release in the releases repo.
-
-## Download
-
-- **Stable**: [releases in this repository](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases)
-- **All versions** (beta / rc / stable): [carpet-ccu-addition-releases](https://github.com/PeaFlower-9331/carpet-ccu-addition-releases/releases)
-
-This repository only keeps stable releases; beta and rc versions are tagged here, while their
-release notes and jars live in the releases repository. Stable releases are mirrored there too.
-
-## Rules
-
-All rules live in Carpet's main settings manager: `/carpet <rule> <value>`. Category `CCU`, sub-categories `fake_player` (`CCU_fake_player`) and `minecart` (`CCU_minecart`).
-
-```bash
-/carpet list CCU                 # all rules of this mod
-/carpet list CCU_fake_player     # fake player rules
-/carpet list CCU_minecart        # minecart loader rules
-```
-
-| Rule | Type | Default | Category | Description |
-| --- | --- | --- | --- | --- |
-| `fakePlayerSpawnPreload` | boolean | `true` | CCU / fake_player | `/player <name> spawn` preloads the profile asynchronously; slow lookups show progress above the hotbar |
-| `fakePlayerRejoinKeepRiding` | boolean | `true` | CCU / fake_player | Restores the vehicle a bot was riding when it comes back online (TIS `rejoin` / GCA fake player resident) |
-| `commandBatchPlayerAction` | string | `"ops"` | CCU / fake_player / command | Permission level of the batch action command, same values as `commandPlayer` |
-| `commandPlayerLoadRange` | string | `"ops"` | CCU / fake_player / command | Permission level of the load range command, same values as `commandPlayer` |
-| `minecartChunkLoader` | boolean | `false` | CCU / minecart | Master switch of the minecart chunk loader |
-| `minecartLoaderTypes` | preset | `minecart` | CCU / minecart | Cart type that triggers loading (one of the seven vanilla carts) |
-| `minecartLoaderRails` | preset | `detector_rail` | CCU / minecart | Rail type that triggers loading (one of the four vanilla rails) |
-| `minecartLoaderRange` | int | `3` | CCU / minecart | Chunk radius kept loaded around the cart (1-32) |
-| `minecartScanInterval` | int | `100` | CCU / minecart | Scan interval (ticks): rail checks, ticket renewal and discovery |
-| `namedItemChunkLoader` | boolean | `false` | CCU | A dropped item named "区块加载器" acts as a chunk loader (3x3 entity ticking, gone after 5 minutes) |
-| `namedItemChunkLoaderName` | string | `"区块加载器"` | CCU | Required item name for the loader |
-| `betaTransparentNightmarishBlock` | preset | `false` | CCU | Transparent trial blocks (beta): vaults / trial spawners / budding amethyst |
-| `debugLog` | boolean | `false` | CCU | Verbose lifecycle logging |
-
-## Commands
-
-Both commands are merged into existing command trees; this mod registers no standalone commands.
-
-### Batch fake player actions
-
-Requires Carpet Org Addition. Every `/player` action is mounted next to its built-in
-`spawn` / `kill` / `drop` subcommands:
-
-```
-/playerManager batch <prefix> <start> <end> <action> [arguments...]
-```
-
-```bash
-/playerManager batch bot 1 45 use continuous      # continuous right click
-/playerManager batch bot 1 45 attack interval 5  # attack every 5 ticks
-/playerManager batch bot 1 45 look north          # look direction
-/playerManager batch all 1 1 stop                 # stop everything
-```
-
-Actions and arguments are tab-completed; the nodes are copied from the `/player` command tree,
-so new Carpet actions show up automatically. Targets follow Carpet Org: `batch bot 1 45` means
-`bot_1` .. `bot_45`. A single batch covers at most 10000 numbers; larger ranges are rejected
-instead of freezing the server thread.
-
-### Keeping the vehicle after a fake player comes back online
-
-The `rejoin` command comes from Carpet TIS Addition, and automatic post-restart bots come from
-GugleCarpetAddition's `fakePlayerResident`. This mod only adds the rule that restores the vehicle:
-
-```
-/player bot1 rejoin
-```
-
-| Command | Position | Vehicle |
+| `frogFarmOptimization` | Use for | Behavior |
 | --- | --- | --- |
-| `/player bot1 spawn` | command position (vanilla Carpet) | dismounted |
-| `/player bot1 rejoin` | saved position (from TIS) | kept (`fakePlayerRejoinKeepRiding`) |
-| server restart (GCA `fakePlayerResident`) | saved position | kept (`fakePlayerRejoinKeepRiding`) |
+| `off` (default) | Normal play, breeding and troubleshooting | Vanilla behavior. Successful meals still update the timestamp |
+| `ai` | Farms that use currents, collisions or gravity | Skip normal AI while retaining physics and environmental damage |
+| `freeze` | Fixed positions | Also skip normal entity ticks. Stationary feeding, direct hits and death still work |
 
-How it works: the vehicle UUID is read from `RootVehicle` in playerdata, then the bot is put back on it once
-that chunk is loaded. It only re-mounts and never spawns a vehicle (no duplicate carts); the vehicle must be
-within 8 blocks and the mod waits at most 15 seconds, so `/player <name> spawn` elsewhere never drags the bot
-back to an old vehicle. Without either mod the rule does nothing and never errors.
+Both modes disable pathfinding, chasing, panic, slime hunting and breeding behavior. Deliver small magma cubes **less than 1.75 blocks away** with a clear line of sight. Frogs share prey scans every eight ticks. Fast targets can slip through. Pulling, damage and froglight drops use the vanilla tongue attack.
 
-## Fake player load range
+Each meal resets the timer. Expiry restores vanilla behavior. Density is checked every 20 ticks. The timestamp is saved with each frog. World time continues while the chunk is unloaded and pauses while the server is stopped. Frogs without a saved timestamp must eat once.
 
-```
-/player <bot> load [radius|default]
-```
+> [!CAUTION]
+> A frozen frog can hang in the air when its floor is removed. Gravity, currents, fire and status effects stop advancing normally. Run `/carpet frogFarmOptimization off` before rebuilding a farm.
 
-```bash
-/player bot1 load            # query
-/player bot1 load 10         # enlarge to 10 chunks (enlarge only)
-/player bot1 load default    # reset
-```
+## Fake players
 
-Tickets are force-added at the bot's current chunk every 20 ticks and never removed, so bots with
-overlapping radii can no longer drop each other's ticket. After a bot moves or logs out, the old
-spot expires within 15 seconds.
+Use `/carpet list CCU_fake_player` to see the rules. Command permissions accept `ops`, `true`, `false` and levels `0` through `4`.
 
-## Transparent trial blocks (beta)
+| Rule | Default | Effect |
+| --- | --- | --- |
+| `fakePlayerSpawnPreload` | `true` | Resolve UUIDs and skins asynchronously, show progress on slow requests and deduplicate pending names |
+| `fakePlayerRejoinKeepRiding` | `true` | Wait up to 15 seconds for the original vehicle within eight blocks |
+| `commandBatchPlayerAction` | `ops` | Add Carpet actions and tab completion to Carpet Org batches |
+| `commandPlayerLoadRange` | `ops` | Add a radius of 1–32 chunks per fake player. This cannot reduce existing server coverage |
 
-Turns vaults, ominous vaults, trial spawners and budding amethyst into ghost blocks: blast resistant,
-unbreakable, not a redstone conductor, and non-player entities pass through. Pistons push through them and
-the block is restored with its original state.
+**Ride restoration** works with [Carpet TIS Addition](https://github.com/Fallen-Breath/fabric-carpet-tis-addition) and its `/player bot1 rejoin` command, or with [GugleCarpetAddition](https://github.com/Gu-ZT/gugle-carpet-addition) and `fakePlayerResident`. CCU only remounts an existing vehicle. A normal `/player bot1 spawn` still places the bot at the command location, dismounted.
 
-```bash
-/carpet betaTransparentNightmarishBlock trial    # vault + ominous vault + trial spawner
-/carpet betaTransparentNightmarishBlock amethyst # budding amethyst
-/carpet betaTransparentNightmarishBlock both     # everything
+**Batch actions** select a prefix and a range of up to 10,000 numbers. Use `all` or `*` for all fake players. These examples start continuous use, face north and stop the same group.
+
+```mcfunction
+/playerManager batch bot 1 45 use continuous
+/playerManager batch bot 1 45 look north
+/playerManager batch bot 1 45 stop
 ```
 
-- Players (including fake players) still collide; only non-player entities pass through
-- While the rule is not `false`, amethyst buds stop growing
-- A pending restore waits at most 15 minutes, then is written to disk and retried on the next start
+**Loading radius** can be checked with `/player bot1 load` and reset with `/player bot1 load default`. Settings are stored in `config/carpet-ccu-addition/load-range.json`. Old tickets expire within 300 ticks after a bot moves or leaves.
 
-## Item chunk loader
+## Chunk loaders
 
-Drop an item named "区块加载器" to use it as a chunk loader: every 5 seconds it grants strong loading tickets
-to the surrounding 3x3 chunks (entity ticking). The item despawns after 5 minutes (6000 ticks) and loading stops.
+### Minecarts
 
-```bash
-/carpet namedItemChunkLoader true
+Run `/carpet list CCU_minecart`. Choose a cart, rail and radius before enabling the loader. The default radius of three keeps a 7×7 area entity-ticking.
+
+| Rule | Default | Effect |
+| --- | --- | --- |
+| `minecartChunkLoader` | `false` | Enable minecart loading |
+| `minecartLoaderTypes` | `minecart` | One vanilla cart type, such as `hopper_minecart` |
+| `minecartLoaderRails` | `detector_rail` | One detector, regular, powered or activator rail type |
+| `minecartLoaderRange` | `3` | Radius of 1–32 chunks. Area grows quadratically |
+| `minecartScanInterval` | `100` | Full scan every 1–1200 ticks. Long intervals can miss brief stops |
+
+Known carts are checked separately every 100 ticks. CCU tracks registered carts during piston movement and tries to restore coverage after a restart. Off-rail grace lasts up to 100 ticks. Removing the cart stops renewals and existing tickets expire.
+
+### Dropped items
+
+Enable `namedItemChunkLoader` (default `false`). A dropped item's custom name must exactly match `namedItemChunkLoaderName`, which defaults to `区块加载器` and is case-sensitive. CCU scans every 100 ticks and supports up to 256 loaders per server. It does not load their chunks on startup.
+
+The central 3×3 chunks receive entity ticks. After pickup or despawn, tickets expire within 300 ticks. Other loaders may keep those chunks active.
+
+## Transparent trial blocks (experimental)
+
+Set `betaTransparentNightmarishBlock` to `false` (default), `trial` (vaults, ominous vaults and trial spawners), `amethyst` (budding amethyst) or `both`.
+
+Affected blocks resist explosions, cannot be mined and do not conduct redstone. Non-player entities pass through. Players and fake players still collide. Pistons temporarily displace the blocks. CCU restores their state once the position is clear and stable, keeping failed records for retry. **All enabled modes pause amethyst bud growth.** Test machines on a world copy first.
+
+## OneBot v11
+
+The reverse WebSocket server exposes a group messaging API for clients such as NapCat. It does not automatically relay Minecraft chat.
+
+1. Set the server's `CCU_ONEBOT_TOKEN` environment variable or put the token in a server-only file at `config/carpet-ccu-addition/onebot-token.txt`. The environment variable takes precedence. Without a token the listener stays off.
+2. Connect the client to `ws://<server-address>:8765/` using the same Bearer token. The listener binds to all interfaces. Restrict access to trusted sources.
+3. Run `/carpet oneBotWsEnabled true`. Run `/reload` after changing the token file or restart after changing the environment variable.
+
+| Rule | Default | Effect |
+| --- | --- | --- |
+| `oneBotWsEnabled` | `false` | Enable the listener |
+| `oneBotWsPort` | `8765` | Listening port |
+| `oneBotTestGroup` | `0` | A group ID enables a test message when the client connects. Zero disables it |
+| `oneBotTestMessage` | `【Carpet CCU】OneBot WebSocket 服务端已连接 ✔` | Test message |
+| `oneBotTestTodo` | `false` | Mark the message as a group to-do if the client supports `set_group_todo` |
+
+## Upgrade and rollback
+
+From 0.2.4-beta.1 or beta.2, replace the matching JAR and keep your world and configuration. Skip any migration already completed.
+
+From 0.2.3, its frog test builds or earlier releases, stop the server and take a backup before checking the following.
+
+1. **World records.** The old `config/carpet-ccu-addition/` folder can contain `minecart-anchors.json` and `nightmarish-blocks.json` with coordinates from different worlds. Confirm ownership before copying records to `<world>/data/carpet-ccu-addition/`. Review existing files before merging. CCU does not import these records automatically.
+2. **OneBot token.** If you used `oneBotWsToken`, revoke the old token and remove its line from the world's `carpet.conf`. Configure a new token as described above and update your client.
+
+Roll back the JAR, world and configuration together. For diagnostics, temporarily enable `/carpet debugLog true` (default `false`). Redact tokens, group IDs and private information before sharing logs.
+
+## Build and test
+
+Use JDK 21. On Windows replace `./gradlew` with `.\gradlew.bat`. The standard build runs unit tests and gathers the release JARs in `build/libs/`.
+
+```sh
+./gradlew buildAndGather
+./gradlew -I versions/1.21.11/gametest.gradle :1.21.11:runServer
 ```
 
-- Only items named exactly "区块加载器" count (configurable via `namedItemChunkLoaderName`); farm drops never trigger it
-- The 3x3 area is entity ticking; the ring right outside it (within 5x5) is block ticking, one more ring (within 7x7) is loaded only
-- At most 256 loaders; nothing persists across restarts
+The second command runs the 1.21.11 froglight GameTest. Its dependencies apply only to that invocation. See the [development conventions](docs/reference-notes.md) and [rule notes](docs/rules.md) in Chinese.
 
-## Building
-
-JDK 21 required.
-
-```bash
-./gradlew buildAndGather     # build every version in settings.json, jars are gathered into build/libs
-./gradlew :1.21.11:build     # single version
-```
-
-`*-dev.jar` is for development only (not remapped) - do not ship it to a server.
-
-This build is verified against Carpet `1.21.11-1.4.193` / `1.21.10-1.4.188`.
-Some mixins target Carpet's internal lambda names (`lambda$createFake$1/2`), so after upgrading Carpet
-run the dev server once and spawn a fake player; on a mismatch it fails loudly while loading
-`EntityPlayerMPFake` instead of silently disabling the feature.
-
-## License
-
-MIT, see [LICENSE](LICENSE).
+[MIT license](LICENSE)

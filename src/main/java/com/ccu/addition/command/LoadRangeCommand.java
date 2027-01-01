@@ -46,23 +46,24 @@ public final class LoadRangeCommand {
 	 * <p>在命令树完全建好之后调用（服务器加载完成 / 资源重载后），避免与 Carpet 注册顺序竞争。
 	 * 挂在「名字参数」下面而不是 {@code /player} 根字面量下，避免和名为 {@code load} 的假人重名冲突。</p>
 	 *
-	 * @return 是否挂载成功
+	 * @return 本次挂载的结果
 	 */
-	public static int attachToPlayerCommand(MinecraftServer server) {
+	public static Attachment attachToPlayerCommand(MinecraftServer server) {
 		CommandDispatcher<CommandSourceStack> dispatcher = server.getCommands().getDispatcher();
 		CommandNode<CommandSourceStack> player = dispatcher.getRoot().getChild("player");
 		if (player == null) {
-			return 0;
+			return Attachment.MISSING;
 		}
 		CommandNode<CommandSourceStack> nameArgument = player.getChild("player");
 		if (nameArgument == null) {
-			return 0;
+			return Attachment.MISSING;
 		}
 		if (nameArgument.getChild(LOAD_NODE) == null) {
 			nameArgument.addChild(buildLoadNode());
 			CcuServer.LOGGER.info("已把加载范围并入 /player：/player <名字> {} <半径|default>", LOAD_NODE);
+			return Attachment.ADDED;
 		}
-		return 1;
+		return Attachment.PRESENT;
 	}
 
 	private static LiteralCommandNode<CommandSourceStack> buildLoadNode() {

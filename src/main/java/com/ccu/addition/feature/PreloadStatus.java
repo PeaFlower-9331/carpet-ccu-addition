@@ -117,7 +117,7 @@ public final class PreloadStatus {
 			return;
 		}
 		Pending pending = ACTIVE.get(source.getUUID());
-		if (pending == null) {
+		if (pending == null || pending.player != source) {
 			return;
 		}
 		pending.done++;
@@ -149,7 +149,7 @@ public final class PreloadStatus {
 		while (iterator.hasNext()) {
 			Pending pending = iterator.next().getValue();
 			// 玩家中途下线就别再显示，也别一直挂着
-			if (server.getPlayerList().getPlayer(pending.player.getUUID()) == null) {
+			if (server.getPlayerList().getPlayer(pending.player.getUUID()) != pending.player) {
 				iterator.remove();
 				continue;
 			}
@@ -162,6 +162,15 @@ public final class PreloadStatus {
 			pending.lastShownMs = now;
 			show(pending.player, progressText(pending));
 		}
+	}
+
+	public static void forget(ServerPlayer source) {
+		ACTIVE.computeIfPresent(source.getUUID(), (id, pending) -> pending.player == source ? null : pending);
+	}
+
+	public static void clear() {
+		ACTIVE.clear();
+		SOURCE.remove();
 	}
 
 	private static String progressText(Pending pending) {

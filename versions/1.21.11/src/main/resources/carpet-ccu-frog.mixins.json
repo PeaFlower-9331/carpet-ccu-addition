@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "com.ccu.addition.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"entity.FrogMixin",
+		"ai.ShootTongueMixin",
+		"entity.MobMixin",
+		"level.ServerLevelMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -23,11 +23,22 @@ dependencies {
 
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	modImplementation "carpet:fabric-carpet:${project.carpet_version}"
+
+	testImplementation platform('org.junit:junit-bom:5.12.2')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 // 子项目位于 versions/<mcver>，源码树共用根目录的 src/main；
 // 若该版本需要专属代码，可在 versions/<mcver>/src/main/java 下放同名源码目录叠加。
+tasks.named('test') {
+	useJUnitPlatform()
+}
+
 sourceSets {
+	test {
+		java.srcDir rootProject.file('src/test/java')
+	}
 	main {
 		java.srcDirs = [rootProject.file('src/main/java')]
 		resources.srcDirs = [rootProject.file('src/main/resources')]
@@ -68,12 +79,15 @@ processResources {
 	inputs.property 'name', project.mod_name
 	inputs.property 'version', project.mod_version
 	inputs.property 'minecraft_dependency', project.minecraft_dependency
+	def extraMixins = fileTree('src/main/resources').matching { include '*.mixins.json' }.files*.name.sort()
+	inputs.property 'extraMixins', extraMixins
 
 	filesMatching('fabric.mod.json') {
 		expand(
 				id                 : project.mod_id,
 				name               : project.mod_name,
 				version            : project.mod_version,
+				mixins             : (['carpet-ccu-addition.mixins.json'] + extraMixins).join('", "'),
 				minecraft_dependency: project.minecraft_dependency
 		)
 	}

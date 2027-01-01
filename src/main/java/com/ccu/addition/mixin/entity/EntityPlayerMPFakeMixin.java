@@ -13,7 +13,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -31,13 +30,9 @@ import java.util.function.BiConsumer;
  * 就先取消这次调用，把档案解析放到后台线程；解析完成后在服务器线程上重新调用一次
  * {@code createFake}（此时档案已在缓存里，Carpet 不会再等待网络）。</p>
  *
- * <p>{@code CCU_REENTER} 用来避免重放时再次拦截自己。</p>
  */
 @Mixin(EntityPlayerMPFake.class)
 public abstract class EntityPlayerMPFakeMixin {
-
-	@Unique
-	private static final ThreadLocal<Boolean> CCU_REENTER = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
 	@Shadow
 	public static boolean createFake(String username, MinecraftServer server, Vec3 pos, double yaw, double pitch,
@@ -68,27 +63,27 @@ public abstract class EntityPlayerMPFakeMixin {
 	                                                  double yaw, double pitch, ResourceKey<Level> dimensionId,
 	                                                  GameType gamemode, boolean flying,
 	                                                  CallbackInfoReturnable<Boolean> cir) {
-		// rejoin 不推迟：TIS 的标记活在本线程调用栈里，推迟重放会丢掉它
-		if (!CcuRules.fakePlayerSpawnPreload || CCU_REENTER.get() || RejoinState.isRejoin()) {
-			return;
+		boolean enabled = CcuRules.fakePlayerSpawnPreload && !RejoinState.isRejoin();
+		switch (FakePlayerSpawnPreloader.request(username, enabled)) {
+			case PASS -> { return; }
+			case WAITING -> {
+				// 其它模组直接调用 createFake 时也要拦住重复请求。
+				cir.setReturnValue(true);
+				return;
+			}
+			case START -> cir.setReturnValue(true);
 		}
-		if (!FakePlayerSpawnPreloader.shouldPreload(username)) {
-			return;
-		}
-
-		// 取消本次召唤，等档案就绪后重放
-		cir.setReturnValue(true);
-		// 谁执行的这条 /player spawn：拿来做屏幕上的预加载状态
 		ServerPlayer source = PreloadStatus.takeSource();
 		PreloadStatus.begin(source, username);
-		FakePlayerSpawnPreloader.preloadThen(server, username, () -> {
-			PreloadStatus.finish(source, username);
-			CCU_REENTER.set(Boolean.TRUE);
-			try {
-				createFake(username, server, pos, yaw, pitch, dimensionId, gamemode, flying);
-			} finally {
-				CCU_REENTER.set(Boolean.FALSE);
-			}
-		});
+		FakePlayerSpawnPreloader.preloadThen(server, username,
+				() -> PreloadStatus.finish(source, username),
+				() -> createFake(username, server, pos, yaw, pitch, dimensionId, gamemode, flying));
+	}
+
+	@Inject(method = "isSpawningPlayer", at = @At("HEAD"), cancellable = true, remap = false)
+	private static void ccu$includePreloading(String name, CallbackInfoReturnable<Boolean> cir) {
+		if (FakePlayerSpawnPreloader.isLoading(name)) {
+			cir.setReturnValue(true);
+		}
 	}
 }

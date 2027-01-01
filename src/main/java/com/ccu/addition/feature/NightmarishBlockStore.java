@@ -7,7 +7,6 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -64,7 +63,10 @@ public final class NightmarishBlockStore {
 	/**
 	 * 活塞动画期间为 true，{@code Level#setBlock} 的拦截只在此时查方块。
 	 */
-	private static boolean moving = false;
+	private static final ThreadLocal<Boolean> MOVING = ThreadLocal.withInitial(() -> false);
+	private static Path storePath;
+	private static boolean dirty;
+	private static long retrySaveMs;
 
 	/**
 	 * 待复原登记：{@code 维度|posLong} -> 记录。
@@ -84,6 +86,8 @@ public final class NightmarishBlockStore {
 		private int stableTicks;
 		private BlockState[] neighbors;
 		private boolean deferred;
+		private boolean placed;
+		private long retryMs;
 
 		private Pending(BlockState state, CompoundTag blockEntity, long deadlineMs) {
 			this.state = state;
@@ -121,15 +125,15 @@ public final class NightmarishBlockStore {
 	// ---------------------------------------------------------------- 活塞动画标记
 
 	public static void beginMove() {
-		moving = true;
+		MOVING.set(true);
 	}
 
 	public static void endMove(boolean previous) {
-		moving = previous;
+		if (!previous) MOVING.remove();
 	}
 
 	public static boolean isMoving() {
-		return moving;
+		return MOVING.get();
 	}
 
 	// ---------------------------------------------------------------- 登记与复原
@@ -138,11 +142,16 @@ public final class NightmarishBlockStore {
 	 * {@code Level#setBlock} 头部调用：活塞把命中方块替换掉时登记它。
 	 */
 	public static void capture(Level level, BlockPos pos, BlockState newState) {
-		if (!moving || level.isClientSide()) {
+		if (!isMoving() || level.isClientSide()) {
 			return;
 		}
 		BlockState oldState = level.getBlockState(pos);
 		if (!matches(oldState) || matches(newState)) {
+			return;
+		}
+		String key = key(level, pos);
+		if (PENDING.containsKey(key)) {
+			// 重试恢复方块实体时，不能用尚未恢复数据的新方块覆盖原始 NBT。
 			return;
 		}
 		CompoundTag blockEntity = null;
@@ -154,7 +163,10 @@ public final class NightmarishBlockStore {
 				CcuServer.LOGGER.warn("透明试炼方块：保存 {} @ {} 的方块实体失败", oldState, pos, e);
 			}
 		}
-		PENDING.put(key(level, pos), new Pending(oldState, blockEntity, System.currentTimeMillis() + FALLBACK_MS));
+		PENDING.put(key, new Pending(oldState, blockEntity, System.currentTimeMillis() + FALLBACK_MS));
+		dirty = true;
+		// 在活塞替换方块前保留恢复记录，异常退出也能找回。
+		save();
 		CcuServer.debug("透明试炼方块：%s @ %s 被活塞移走，已登记复原", oldState, pos);
 	}
 
@@ -162,17 +174,23 @@ public final class NightmarishBlockStore {
 	 * 每刻推进一次复原：空气 + 周围稳定就放回，超时就落盘挂起。
 	 */
 	public static void tick(MinecraftServer server) {
-		if (PENDING.isEmpty()) {
-			return;
-		}
+		if (PENDING.isEmpty() && !dirty) return;
 		long now = System.currentTimeMillis();
-		boolean dirty = false;
 
 		Iterator<Map.Entry<String, Pending>> iterator = PENDING.entrySet().iterator();
 		while (iterator.hasNext()) {
 			Map.Entry<String, Pending> entry = iterator.next();
 			Pending pending = entry.getValue();
 			if (pending.deferred) {
+				continue;
+			}
+			if (now >= pending.deadlineMs) {
+				pending.deferred = true;
+				dirty = true;
+				CcuServer.debug("透明试炼方块：%s 等待超时，下次启动重试", entry.getKey());
+				continue;
+			}
+			if (now < pending.retryMs) {
 				continue;
 			}
 			String dimensionId = entry.getKey().substring(0, entry.getKey().indexOf('|'));
@@ -186,12 +204,21 @@ public final class NightmarishBlockStore {
 			}
 
 			BlockState current = level.getBlockState(pos);
+			if (pending.placed && current.is(pending.state.getBlock())) {
+				// 已放回方块，只有方块实体数据还没恢复成功。
+				if (restore(level, pos, pending)) {
+					iterator.remove();
+					dirty = true;
+				}
+				continue;
+			}
 			if (!current.isAir()) {
 				pending.neighbors = null;
 				pending.stableTicks = 0;
 				continue;
 			}
 
+			pending.placed = false;
 			BlockState[] neighbors = neighbors(level, pos);
 			if (pending.neighbors != null && sameStates(pending.neighbors, neighbors)) {
 				pending.stableTicks++;
@@ -200,40 +227,51 @@ public final class NightmarishBlockStore {
 			}
 			pending.neighbors = neighbors;
 
-			if (pending.stableTicks >= STABLE_TICKS) {
-				restore(level, pos, pending);
+			if (pending.stableTicks >= STABLE_TICKS && restore(level, pos, pending)) {
 				iterator.remove();
 				dirty = true;
-				continue;
-			}
-
-			if (now > pending.deadlineMs) {
-				pending.deferred = true;
-				CcuServer.debug("透明试炼方块：%s @ %s 等了 %d 分钟仍不满足复原条件，本局先挂起",
-						pending.state, pos, FALLBACK_MS / 60_000L);
 			}
 		}
 
-		if (dirty) {
+		if (dirty && now >= retrySaveMs) {
 			save();
 		}
 	}
 
-	private static void restore(ServerLevel level, BlockPos pos, Pending pending) {
-		level.setBlock(pos, pending.state, 2 | 16);
-		if (pending.blockEntity != null) {
-			BlockEntity be = level.getBlockEntity(pos);
-			if (be != null) {
-				try {
-					be.loadWithComponents(TagValueInput.create(
-							ProblemReporter.DISCARDING, level.registryAccess(), pending.blockEntity));
-					be.setChanged();
-				} catch (Throwable e) {
-					CcuServer.LOGGER.warn("透明试炼方块：复原 {} @ {} 的方块实体失败", pending.state, pos, e);
+	private static boolean restore(ServerLevel level, BlockPos pos, Pending pending) {
+		try {
+			if (!pending.placed) {
+				if (!level.setBlock(pos, pending.state, 2 | 16)) {
+					pending.retryMs = System.currentTimeMillis() + 1000;
+					return false;
 				}
+				pending.placed = true;
+				dirty = true;
 			}
+			if (!level.getBlockState(pos).is(pending.state.getBlock())) {
+				return false;
+			}
+			if (pending.blockEntity != null) {
+				BlockEntity be = level.getBlockEntity(pos);
+				if (be == null) {
+					pending.retryMs = System.currentTimeMillis() + 1000;
+					return false;
+				}
+				ProblemReporter.Collector problems = new ProblemReporter.Collector();
+				be.loadWithComponents(TagValueInput.create(problems, level.registryAccess(), pending.blockEntity));
+				if (!problems.isEmpty()) {
+					throw new IllegalStateException(problems.getReport());
+				}
+				be.setChanged();
+			}
+			CcuServer.debug("透明试炼方块：已复原 %s @ %s", pending.state, pos);
+			return true;
+		} catch (RuntimeException e) {
+			// 保留原始 NBT 和放置阶段，避免重复放置或每刻刷屏。
+			pending.retryMs = System.currentTimeMillis() + 30_000L;
+			CcuServer.LOGGER.warn("透明试炼方块：复原 {} @ {} 失败，已保留记录", pending.state, pos, e);
+			return false;
 		}
-		CcuServer.debug("透明试炼方块：已复原 %s @ %s", pending.state, pos);
 	}
 
 	private static BlockState[] neighbors(Level level, BlockPos pos) {
@@ -257,11 +295,6 @@ public final class NightmarishBlockStore {
 
 	// ---------------------------------------------------------------- 持久化
 
-	private static Path storePath() {
-		return FabricLoader.getInstance().getConfigDir()
-				.resolve("carpet-ccu-addition").resolve("nightmarish-blocks.json");
-	}
-
 	private static String key(Level level, BlockPos pos) {
 		return DimensionIds.of(level.dimension()) + "|" + pos.asLong();
 	}
@@ -278,9 +311,12 @@ public final class NightmarishBlockStore {
 	/**
 	 * 读取上次没复原完的登记，全部重新纳入本轮（重新计时）。
 	 */
-	public static void load() {
+	public static void load(MinecraftServer server) {
 		PENDING.clear();
-		Path path = storePath();
+		dirty = false;
+		retrySaveMs = 0;
+		storePath = WorldFiles.resolve(server, "nightmarish-blocks.json");
+		Path path = storePath;
 		if (!Files.isRegularFile(path)) {
 			return;
 		}
@@ -302,7 +338,13 @@ public final class NightmarishBlockStore {
 					CompoundTag beTag = value.has("nbt") && !value.get("nbt").getAsString().isEmpty()
 							? TagParser.parseCompoundFully(value.get("nbt").getAsString())
 							: null;
-					PENDING.put(entry.getKey(), new Pending(state, beTag, now + FALLBACK_MS));
+					String key = entry.getKey();
+					int separator = key.indexOf('|');
+					if (separator <= 0) throw new IllegalArgumentException("无效的维度和坐标");
+					Long.parseLong(key.substring(separator + 1));
+					Pending pending = new Pending(state, beTag, now + FALLBACK_MS);
+					pending.placed = value.has("placed") && value.get("placed").getAsBoolean();
+					PENDING.put(key, pending);
 					CcuServer.debug("透明试炼方块：读回待复原 {} @ {}", state, entry.getKey());
 				} catch (Exception e) {
 					CcuServer.LOGGER.warn("透明试炼方块：跳过无法解析的登记项 {}：{}", entry.getKey(), e.toString());
@@ -314,23 +356,27 @@ public final class NightmarishBlockStore {
 	}
 
 	/**
-	 * 落盘（关服或复原成功后调用）。
+	 * 只在记录变更后落盘。写入失败保留旧文件并在后续 tick 重试。
 	 */
 	public static void save() {
-		Path path = storePath();
+		if (!dirty || storePath == null) return;
+		Path path = storePath;
 		try {
-			Files.createDirectories(path.getParent());
 			JsonObject entries = new JsonObject();
 			PENDING.forEach((key, pending) -> {
 				JsonObject value = new JsonObject();
 				value.addProperty("state", NbtUtils.writeBlockState(pending.state).toString());
 				value.addProperty("nbt", pending.blockEntity == null ? "" : pending.blockEntity.toString());
+				value.addProperty("placed", pending.placed);
 				entries.add(key, value);
 			});
 			JsonObject json = new JsonObject();
 			json.add("entries", entries);
-			Files.writeString(path, GSON.toJson(json), StandardCharsets.UTF_8);
+			WorldFiles.write(path, GSON.toJson(json));
+			dirty = false;
+			retrySaveMs = 0;
 		} catch (Exception e) {
+			retrySaveMs = System.currentTimeMillis() + 5000;
 			CcuServer.LOGGER.warn("透明试炼方块：保存复原登记失败：{}", path, e);
 		}
 	}

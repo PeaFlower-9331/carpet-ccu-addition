@@ -1,0 +1,22 @@
+// 仅用于 ./gradlew -I versions/1.21.11/gametest.gradle :1.21.11:runServer
+// 普通 build 不引入 GameTest 代码和测试依赖。
+allprojects { p ->
+	if (p.name != '1.21.11') return
+	p.pluginManager.withPlugin('fabric-loom') {
+		p.dependencies.add('modImplementation', 'net.fabricmc.fabric-api:fabric-gametest-api-v1:3.1.28+4fc5413f3e')
+		p.dependencies.add('modImplementation', 'net.fabricmc.fabric-api:fabric-registry-sync-v0:6.2.6+1718722b3e')
+		p.afterEvaluate { p.sourceSets.main.java.srcDir('src/gametest/java') }
+		p.tasks.named('processResources') {
+			inputs.property 'gameTest', true
+			doLast {
+				File f = new File(destinationDir, 'fabric.mod.json')
+				def data = new groovy.json.JsonSlurper().parse(f)
+				data.entrypoints['fabric-gametest'] = ['com.ccu.addition.FrogFarmTest']
+				f.setText(groovy.json.JsonOutput.toJson(data), 'UTF-8')
+			}
+		}
+		p.tasks.matching { it.name == 'runServer' }.configureEach {
+			jvmArgs '-Dfabric-api.gametest', '-Dfabric-api.gametest.report-file=' + p.file('build/results.xml').absolutePath
+		}
+	}
+}

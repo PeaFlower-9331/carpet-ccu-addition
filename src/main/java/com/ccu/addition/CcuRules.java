@@ -2,6 +2,7 @@ package com.ccu.addition;
 
 import carpet.api.settings.Rule;
 import carpet.api.settings.RuleCategory;
+import net.minecraft.SharedConstants;
 
 /**
  * 全部规则集中在这里。
@@ -48,6 +49,20 @@ public final class CcuRules {
 	)
 	public static boolean debugLog = false;
 
+	@Rule(categories = {CCU, RuleCategory.OPTIMIZATION}, conditions = Minecraft12111.class)
+	public static FrogFarmMode frogFarmOptimization = FrogFarmMode.OFF;
+
+	public enum FrogFarmMode {
+		OFF, AI, FREEZE
+	}
+
+	public static final class Minecraft12111 implements Rule.Condition {
+		@Override
+		public boolean shouldRegister() {
+			return "1.21.11".equals(SharedConstants.getCurrentVersion().id());
+		}
+	}
+
 	/**
 	 * 用 {@code /player <名字> spawn} 召唤假人时，先把档案（UUID + 皮肤）异步预加载好，再真正召唤，
 	 * 避免召唤瞬间因查询档案而卡顿。
@@ -60,8 +75,7 @@ public final class CcuRules {
 	 *
 	 * <p>覆盖两条路径：Carpet TIS Addition 的 {@code /player <名字> rejoin}，以及
 	 * GugleCarpetAddition 的 {@code fakePlayerResident}（关服时记住假人、开服自动拉起来）。
-	 * 两者都不会恢复载具——原版只在真正的登录流程（{@code PrepareSpawnTask}）里读 playerdata 的
-	 * {@code RootVehicle} 并调用 {@code loadAndSpawnParentVehicle}，假人绕过了这一步。</p>
+	 * Carpet 加载 playerdata 后可能因为下车和传送而丢失骑乘，因此要给这两条路径补恢复。</p>
 	 *
 	 * <p>实现见 {@code FakePlayerRideRestore}：登录时读 playerdata 里记录的载具 UUID，
 	 * 等载具区块加载出来后重新上座；只上座、不生成实体，并且要求载具离假人 8 格以内。</p>
@@ -97,7 +111,7 @@ public final class CcuRules {
 	public static int minecartLoaderRange = 3;
 
 	/**
-	 * 扫描间隔（刻）。判定铁轨、续票、发现新矿车都在这一轮里做，默认 100 刻（5 秒）。
+	 * 扫描间隔（刻）。默认 100 刻（5 秒），已知锚点另外每 100 刻检查一次。
 	 *
 	 * <p>调小可以让判定更及时（矿车整个推进周期里可能只有 2 刻停在目标铁轨上），
 	 * 代价是每轮都要遍历一次实体、并按半径给命中矿车挂票；调大则相反。</p>
@@ -125,12 +139,6 @@ public final class CcuRules {
 
 	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
 	public static int oneBotWsPort = 8765;
-
-	/**
-	 * 连接 token；为空表示不校验（不建议）。
-	 */
-	@Rule(categories = {CCU, RuleCategory.FEATURE, RuleCategory.CREATIVE})
-	public static String oneBotWsToken = "";
 
 	/**
 	 * 测试用群号：客户端连上时自动往这个群发一条测试消息，设 0 关闭。

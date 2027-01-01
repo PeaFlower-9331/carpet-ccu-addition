@@ -1,16 +1,17 @@
 package com.ccu.addition.feature;
 
 import com.ccu.addition.CcuServer;
+import carpet.patches.EntityPlayerMPFake;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.players.OldUsersConverter;
 import net.minecraft.server.players.ProfileResolver;
 import net.minecraft.world.item.component.ResolvableProfile;
 
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * 假人档案预加载（召唤时触发）。
@@ -28,42 +29,46 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class FakePlayerSpawnPreloader {
 
-	/**
-	 * 已经预加载过的名字（小写），后续召唤不再拦截。
-	 */
-	private static final Set<String> PRELOADED = ConcurrentHashMap.newKeySet();
-
-	/**
-	 * 正在预加载的名字，避免同一名连续召唤时重复拆包。
-	 */
-	private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
+	// 同名请求共享同一条状态，预加载与允许重放之间没有未占用的空档。
+	private static final ConcurrentMap<String, Decision> STATES = new ConcurrentHashMap<>();
 
 	private FakePlayerSpawnPreloader() {
 	}
 
-	/**
-	 * @return true 表示这次召唤需要先预加载（调用方应取消本次召唤并稍后重放）
-	 */
-	public static boolean shouldPreload(String name) {
+	/** 预加载进行中不能与已完成共用同一个返回值，否则第二个请求会直接创建假人。 */
+	public enum Decision { START, WAITING, PASS }
+
+	public static Decision request(String name, boolean enabled) {
 		String key = name.toLowerCase(Locale.ROOT);
-		if (PRELOADED.contains(key)) {
-			return false;
-		}
-		return IN_FLIGHT.add(key);
+		if (!enabled) return STATES.getOrDefault(key, Decision.PASS);
+		Decision existing = STATES.putIfAbsent(key, Decision.WAITING);
+		return existing == null ? Decision.START : existing;
 	}
 
-	/**
-	 * 后台解析档案，完成后回到服务器线程执行 {@code spawnTask}。
-	 */
-	public static void preloadThen(MinecraftServer server, String name, Runnable spawnTask) {
-		String key = name.toLowerCase(Locale.ROOT);
+	public static boolean isLoading(String name) {
+		return STATES.get(name.toLowerCase(Locale.ROOT)) == Decision.WAITING;
+	}
 
+	public static void clear() {
+		STATES.clear();
+	}
+
+	/** 预加载结束后仍保留名字，直到主线程真正接手。 */
+	public static void preloadThen(MinecraftServer server, String name, Runnable finish, Runnable spawnTask) {
+		String key = name.toLowerCase(Locale.ROOT);
 		CompletableFuture.runAsync(() -> resolve(server, name)).whenComplete((ignored, error) -> {
-			IN_FLIGHT.remove(key);
-			PRELOADED.add(key);
+			if (server.isStopped()) return;
 			try {
-				server.execute(spawnTask);
-			} catch (Throwable e) {
+				server.execute(() -> {
+					if (!server.isRunning() || !STATES.replace(key, Decision.WAITING, Decision.PASS)) return;
+					finish.run();
+					if (server.getPlayerList().getPlayerByName(name) == null
+							&& !EntityPlayerMPFake.isSpawningPlayer(name)) {
+						spawnTask.run();
+					}
+				});
+			} catch (RuntimeException e) {
+				if (!server.isStopped()) STATES.remove(key, Decision.WAITING);
 				CcuServer.LOGGER.warn("假人档案预加载后无法回到服务器线程执行召唤：{}", name, e);
 			}
 		});

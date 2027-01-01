@@ -20,6 +20,8 @@ import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.QueryStringDecoder;
+import net.fabricmc.loader.api.FabricLoader;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
@@ -28,6 +30,10 @@ import io.netty.handler.codec.http.HttpVersion;
 import io.netty.buffer.Unpooled;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -53,10 +59,8 @@ public final class OneBotServer {
 
 	private static final Set<Channel> CHANNELS = ConcurrentHashMap.newKeySet();
 
-	/**
-	 * 等待回包的动作：echo -> future。
-	 */
-	private static final Map<String, CompletableFuture<JsonObject>> PENDING = new ConcurrentHashMap<>();
+	private record Pending(Channel channel, CompletableFuture<JsonObject> result) {}
+	private static final Map<String, Pending> PENDING = new ConcurrentHashMap<>();
 
 	private static final long ACTION_TIMEOUT_SECONDS = 10;
 
@@ -66,32 +70,45 @@ public final class OneBotServer {
 
 	private static boolean running = false;
 	private static int runningPort = -1;
-	private static String runningToken = "";
+	private static String configuredToken;
 
 	private OneBotServer() {
 	}
 
 	// ---------------------------------------------------------------- 生命周期
 
-	/**
-	 * 每 20 刻对账一次：规则开关/端口/token 变了就重启服务。
-	 */
+	/** 凭据只在启用和 /reload 时读取，绝不能通过 Carpet 规则同步。 */
+	private static String readToken() {
+		String token = System.getenv("CCU_ONEBOT_TOKEN");
+		if (token != null && !token.isBlank()) return token.strip();
+		Path path = FabricLoader.getInstance().getConfigDir().resolve("carpet-ccu-addition/onebot-token.txt");
+		try {
+			if (Files.isRegularFile(path)) {
+				String value = Files.readString(path, StandardCharsets.UTF_8).strip();
+				if (!value.isBlank() && value.lines().count() == 1) return value;
+			}
+		} catch (IOException e) {
+			CcuServer.LOGGER.warn("无法读取 OneBot 令牌文件 {}", path, e);
+		}
+		CcuServer.LOGGER.warn("OneBot 未启动。请配置 CCU_ONEBOT_TOKEN 或 {}，然后 /reload", path);
+		return "";
+	}
+
+	public static void reload() {
+		stop();
+		tick();
+	}
+
 	public static void tick() {
 		if (!CcuRules.oneBotWsEnabled) {
-			if (running) {
-				stop();
-			}
+			if (running || configuredToken != null) stop();
 			return;
 		}
 		int port = clampPort(CcuRules.oneBotWsPort);
-		String token = CcuRules.oneBotWsToken == null ? "" : CcuRules.oneBotWsToken;
-		if (running && port == runningPort && token.equals(runningToken)) {
-			return;
-		}
-		if (running) {
-			stop();
-		}
-		start(port, token);
+		if (running && port == runningPort) return;
+		if (running) stop();
+		if (configuredToken == null) configuredToken = readToken();
+		if (!configuredToken.isEmpty()) start(port, configuredToken);
 	}
 
 	private static int clampPort(int port) {
@@ -120,7 +137,6 @@ public final class OneBotServer {
 			serverChannel = bootstrap.bind("0.0.0.0", port).sync().channel();
 			running = true;
 			runningPort = port;
-			runningToken = token;
 			CcuServer.LOGGER.info("OneBot WebSocket 服务端已启动：0.0.0.0:{}（路径 /）", port);
 		} catch (Throwable e) {
 			CcuServer.LOGGER.error("OneBot WebSocket 服务端启动失败（端口 {}）", port, e);
@@ -134,7 +150,8 @@ public final class OneBotServer {
 	public static void stop() {
 		running = false;
 		runningPort = -1;
-		runningToken = "";
+		configuredToken = null;
+		PENDING.values().forEach(p -> p.result().completeExceptionally(new IllegalStateException("OneBot stopped")));
 		for (Channel channel : CHANNELS) {
 			try {
 				channel.close();
@@ -172,13 +189,17 @@ public final class OneBotServer {
 	/**
 	 * 向 QQ 群发一条文本消息。
 	 *
-	 * @return 回包里的 {@code data.message_id}；没有连接或调用失败时为 {@code null}
+	 * @return 回包里的 {@code data.message_id}；没有唯一连接或调用失败时异常完成
 	 */
 	public static CompletableFuture<Long> sendGroupMessage(long groupId, String message) {
+		return sendGroupMessage(singleClient(), groupId, message);
+	}
+
+	private static CompletableFuture<Long> sendGroupMessage(Channel client, long groupId, String message) {
 		JsonObject params = new JsonObject();
 		params.addProperty("group_id", groupId);
 		params.addProperty("message", message);
-		return sendAction("send_group_msg", params).thenApply(json -> {
+		return sendAction(client, "send_group_msg", params).thenApply(json -> {
 			JsonObject data = json.has("data") && json.get("data").isJsonObject()
 					? json.getAsJsonObject("data") : null;
 			if (data == null || !data.has("message_id")) {
@@ -192,10 +213,14 @@ public final class OneBotServer {
 	 * 把群里的一条消息设置为群待办（NapCat 扩展接口）。
 	 */
 	public static CompletableFuture<JsonObject> setGroupTodo(long groupId, long messageId) {
+		return setGroupTodo(singleClient(), groupId, messageId);
+	}
+
+	private static CompletableFuture<JsonObject> setGroupTodo(Channel client, long groupId, long messageId) {
 		JsonObject params = new JsonObject();
 		params.addProperty("group_id", groupId);
 		params.addProperty("message_id", messageId);
-		return sendAction("set_group_todo", params);
+		return sendAction(client, "set_group_todo", params);
 	}
 
 	/**
@@ -222,9 +247,18 @@ public final class OneBotServer {
 	 * 发送任意 OneBot 动作；回包按 {@code echo} 关联到这个 future。
 	 */
 	public static CompletableFuture<JsonObject> sendAction(String action, JsonObject params) {
-		if (CHANNELS.isEmpty()) {
-			CcuServer.LOGGER.warn("OneBot：没有已连接的客户端，动作 {} 未发送", action);
-			return CompletableFuture.failedFuture(new IllegalStateException("no client"));
+		return sendAction(singleClient(), action, params);
+	}
+
+	// 未指定目标的调用只有一个在线客户端时才发送，不能随机选账号或向所有账号广播。
+	private static Channel singleClient() {
+		Channel[] clients = CHANNELS.toArray(Channel[]::new);
+		return clients.length == 1 ? clients[0] : null;
+	}
+
+	private static CompletableFuture<JsonObject> sendAction(Channel client, String action, JsonObject params) {
+		if (client == null || !client.isActive() || !CHANNELS.contains(client)) {
+			return CompletableFuture.failedFuture(new IllegalStateException("OneBot requires one active target"));
 		}
 		JsonObject payload = new JsonObject();
 		payload.addProperty("action", action);
@@ -235,20 +269,14 @@ public final class OneBotServer {
 		payload.addProperty("echo", echo);
 
 		CompletableFuture<JsonObject> future = new CompletableFuture<>();
-		PENDING.put(echo, future);
-		future.orTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS).whenComplete((json, error) -> {
-			if (error != null) {
-				PENDING.remove(echo);
-				CcuServer.LOGGER.warn("OneBot：动作 {} 没有在 {} 秒内收到回包", action, ACTION_TIMEOUT_SECONDS);
-			}
+		Pending pending = new Pending(client, future);
+		PENDING.put(echo, pending);
+		future.orTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+				.whenComplete((json, error) -> PENDING.remove(echo, pending));
+		client.writeAndFlush(new TextWebSocketFrame(GSON.toJson(payload))).addListener(write -> {
+			if (!write.isSuccess()) future.completeExceptionally(write.cause());
 		});
-
-		TextWebSocketFrame frame = new TextWebSocketFrame(GSON.toJson(payload));
-		for (Channel channel : CHANNELS) {
-			channel.writeAndFlush(frame.retainedDuplicate());
-		}
-		frame.release();
-		CcuServer.LOGGER.info("OneBot -> {}", payload);
+		CcuServer.debug("OneBot -> %s", action);
 		return future;
 	}
 
@@ -266,19 +294,19 @@ public final class OneBotServer {
 
 		@Override
 		protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) {
-			if (!token.isEmpty()) {
-				String header = request.headers().get(HttpHeaderNames.AUTHORIZATION);
-				String expected = "Bearer " + token;
-				String uri = request.uri();
-				boolean queryOk = uri.contains("access_token=" + token);
-				if (!expected.equals(header) && !queryOk) {
-					byte[] body = "unauthorized".getBytes(StandardCharsets.UTF_8);
-					ctx.writeAndFlush(new DefaultFullHttpResponse(HttpVersion.HTTP_1_1,
-							HttpResponseStatus.UNAUTHORIZED, Unpooled.wrappedBuffer(body)))
-							.addListener(f -> ctx.close());
-					return;
-				}
+			String header = request.headers().get(HttpHeaderNames.AUTHORIZATION);
+			QueryStringDecoder uri = new QueryStringDecoder(request.uri());
+			List<String> values = uri.parameters().get("access_token");
+			boolean valid = ("Bearer " + token).equals(header)
+					|| (values != null && values.size() == 1 && token.equals(values.getFirst()));
+			if (token.isBlank() || !valid) {
+				byte[] body = "unauthorized".getBytes(StandardCharsets.UTF_8);
+				ctx.writeAndFlush(new DefaultFullHttpResponse(HttpVersion.HTTP_1_1,
+						HttpResponseStatus.UNAUTHORIZED, Unpooled.wrappedBuffer(body)))
+						.addListener(f -> ctx.close());
+				return;
 			}
+			request.setUri(uri.rawPath());
 			ctx.fireChannelRead(request.retain());
 		}
 	}
@@ -286,7 +314,7 @@ public final class OneBotServer {
 	/**
 	 * 处理 WebSocket 文本帧：打印事件/回包；握手完成时发一条测试消息。
 	 */
-	private static final class FrameHandler extends SimpleChannelInboundHandler<TextWebSocketFrame> {
+	static final class FrameHandler extends SimpleChannelInboundHandler<TextWebSocketFrame> {
 
 		@Override
 		public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
@@ -300,14 +328,14 @@ public final class OneBotServer {
 				if (group > 0) {
 					String message = CcuRules.oneBotTestMessage == null ? "Carpet CCU OneBot 测试"
 							: CcuRules.oneBotTestMessage;
-					sendGroupMessage(group, message).whenComplete((messageId, error) -> {
+					sendGroupMessage(ctx.channel(), group, message).whenComplete((messageId, error) -> {
 						if (error != null || messageId == null) {
 							CcuServer.LOGGER.warn("OneBot：测试消息发送失败：{}", error == null ? "没有 message_id" : error.toString());
 							return;
 						}
 						CcuServer.LOGGER.info("OneBot：测试消息已发送，message_id={}", messageId);
 						if (CcuRules.oneBotTestTodo) {
-							setGroupTodo(group, messageId).whenComplete((result, todoError) -> {
+							setGroupTodo(ctx.channel(), group, messageId).whenComplete((result, todoError) -> {
 								if (todoError != null) {
 									CcuServer.LOGGER.warn("OneBot：设置群待办失败：{}", todoError.toString());
 								} else {
@@ -324,6 +352,11 @@ public final class OneBotServer {
 		@Override
 		public void channelInactive(ChannelHandlerContext ctx) throws Exception {
 			CHANNELS.remove(ctx.channel());
+			PENDING.values().forEach(p -> {
+				if (p.channel() == ctx.channel()) {
+					p.result().completeExceptionally(new IllegalStateException("OneBot disconnected"));
+				}
+			});
 			CcuServer.LOGGER.info("OneBot 客户端断开，剩余连接数={}", CHANNELS.size());
 			super.channelInactive(ctx);
 		}
@@ -335,14 +368,18 @@ public final class OneBotServer {
 				JsonObject json = JsonParser.parseString(text).getAsJsonObject();
 				if (json.has("echo")) {
 					String echo = json.get("echo").getAsString();
-					CcuServer.LOGGER.info("OneBot 回包：status={} retcode={} echo={} data={}",
-							json.has("status") ? json.get("status") : null,
-							json.has("retcode") ? json.get("retcode") : null,
-							echo,
-							json.has("data") ? json.get("data") : null);
-					CompletableFuture<JsonObject> future = PENDING.remove(echo);
-					if (future != null) {
-						future.complete(json);
+					Pending pending = PENDING.get(echo);
+					if (pending == null || pending.channel() != ctx.channel()) return;
+					String status = json.has("status") && json.get("status").isJsonPrimitive()
+							? json.get("status").getAsString() : "";
+					String code = json.has("retcode") && json.get("retcode").isJsonPrimitive()
+							? json.get("retcode").getAsString() : "";
+					if ("ok".equals(status) && "0".equals(code)) {
+						pending.result().complete(json);
+					} else {
+						// async 仅表示受理，不能把它当成设置待办成功。
+						pending.result().completeExceptionally(new IllegalStateException(
+								"OneBot status=" + status + ", retcode=" + code));
 					}
 				} else if (json.has("post_type")) {
 					// 暂时不处理事件，只打印，确认协议通了

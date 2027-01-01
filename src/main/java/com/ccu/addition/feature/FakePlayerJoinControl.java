@@ -15,10 +15,13 @@ public final class FakePlayerJoinControl {
 	}
 
 	public static void markBatch(String prefix, int start, int end) {
-		long now = System.currentTimeMillis();
+		markBatch(prefix, start, end, System.currentTimeMillis());
+	}
+
+	static void markBatch(String prefix, int start, int end, long now) {
 		BATCH_NAMES.entrySet().removeIf(entry -> now - entry.getValue() > EXPIRE_MS);
-		boolean underscore = prefix.indexOf('_') >= 0;
-		for (int i = start; i <= end; i++) {
+		boolean underscore = prefix.endsWith("_");
+		for (long i = start; i <= end; i++) {
 			String name = prefix + (underscore ? "" : "_") + i;
 			BATCH_NAMES.put(name.toLowerCase(Locale.ROOT), now);
 		}
@@ -28,6 +31,11 @@ public final class FakePlayerJoinControl {
 		if (name == null) {
 			return false;
 		}
-		return BATCH_NAMES.remove(name.toLowerCase(Locale.ROOT)) != null;
+		Long marked = BATCH_NAMES.remove(name.toLowerCase(Locale.ROOT));
+		return marked != null && System.currentTimeMillis() - marked < EXPIRE_MS;
+	}
+
+	public static void clear() {
+		BATCH_NAMES.clear();
 	}
 }

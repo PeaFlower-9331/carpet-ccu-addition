@@ -6,7 +6,6 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
@@ -39,7 +38,7 @@ import java.util.UUID;
  *
  * <p>实现要点：</p>
  * <ul>
- *     <li>判定与续票都只发生在每 {@code minecartScanInterval} 刻（默认 100 刻 = 5 秒）的一轮扫描里，
+ *     <li>每 {@code minecartScanInterval} 刻全量扫描一次，已知锚点另每 100 刻核实并补票，
  *     不做逐刻探测：一轮扫描的开销是「实体全量遍历 + 命中矿车各挂一次票」，
  *     而挂一次票要按半径覆盖 {@code (2R+1)²} 个区块，逐刻续票的代价是这里的 20 倍以上。</li>
  *     <li>每轮扫描只要矿车在指定铁轨上、或者正被活塞带动（{@code moving_piston}），就给它续票。</li>
@@ -52,7 +51,7 @@ import java.util.UUID;
  *     即使当轮判定不到铁轨，仍继续续票。移动中的矿车靠这条穿越短暂的空档，
  *     也是「5 秒采样」能接住「只有 2 刻在铁轨上」的关键。</li>
  *     <li>矿车移动后旧区块的票不立刻撤销，最多残留一轮票的有效期。</li>
- *     <li>只扫描已加载的实体，不会为了找矿车而强行加载区块；已记下的锚点由保活逻辑续票。</li>
+ *     <li>只在重启自举期间为未见到的矿车加载锚点区块。</li>
  * </ul>
  */
 public final class MinecartChunkLoader {
@@ -96,24 +95,13 @@ public final class MinecartChunkLoader {
 	 */
 	private static final int ANCHOR_SAVE_INTERVAL = 100;
 
-	/**
-	 * 锚点校验周期：固定每 1200 刻检查一次「区块已加载但矿车没了」的锚点。
-	 * 不跟随扫描间隔，避免扫描调密后校验也跟着变频繁。
-	 */
-	private static final int ANCHOR_VALIDATE_TICKS = 1200;
-
-	/**
-	 * 锚点保活窗口：最近 2 分钟（真实时间）内确认过的矿车，即使这一轮判定不到铁轨，
-	 * 也按锚点位置继续挂票。机器的活塞推进阶段、区块刚被卸载等情况都靠它兜住。
-	 *
-	 * <p>用真实时间而不是游戏刻：tick rate 调到 100 时，按刻算的窗口会被压缩 5 倍。</p>
-	 */
-	private static final long ANCHOR_KEEPALIVE_MS = 120_000L;
+	/** 已知锚点按 UUID 单独检查，不能依赖可能长达 1200 刻的发现间隔。 */
+	private static final int MAINTENANCE_INTERVAL = 100;
 
 	/**
 	 * 锚点过期：连续 2 分钟没有被识别（既不在指定铁轨上、也没被活塞带动）就丢弃锚点并落盘。
 	 *
-	 * <p>判定只在每 {@code minecartScanInterval} 刻的全量扫描里做一次。矿车可能整个推进周期里
+	 * <p>过期前保留位置供活塞判定，不给失效锚点无限续票。矿车可能整个推进周期里
 	 * 只有 2 刻停在目标铁轨上，5 秒一次的采样本来就会漏几轮，窗口太短会把还在干活的矿车误删；
 	 * 两分钟足够跨过几十轮采样，又不会让「铁轨被拆 / 车被推走」的锚点永久留着。</p>
 	 */
@@ -176,10 +164,7 @@ public final class MinecartChunkLoader {
 	 */
 	private static int lastPistonHits = -1;
 
-	/**
-	 * 上一轮需要补票重新加载的锚点块数，用来只在发生变化时打一行日志。
-	 */
-	private static int lastKeepAlive = -1;
+	private static Path anchorsPath;
 
 	/**
 	 * 上次心跳输出的时刻（毫秒），-1 表示还没输出过。
@@ -288,8 +273,8 @@ public final class MinecartChunkLoader {
 		int now = server.getTickCount();
 		long nowMs = System.currentTimeMillis();
 
-		// 全量扫描：发现新矿车、判定铁轨、续票，一并出诊断（间隔由 minecartScanInterval 控制，默认 100 刻）
-		if (now % scanInterval() != 0) {
+		boolean scan = now % scanInterval() == 0;
+		if (!scan && now % MAINTENANCE_INTERVAL != 0) {
 			return;
 		}
 		if (types.isEmpty() || rails.isEmpty()) {
@@ -299,7 +284,12 @@ public final class MinecartChunkLoader {
 		}
 
 		// 先把上次记下来的锚点区块加载起来（重启/卸载后自举），再走正常扫描
-		updateAnchors(server, now, nowMs, ticketRadius);
+		updateAnchors(server, now, nowMs, ticketRadius, scan);
+		if (!scan) {
+			expireAnchors(nowMs);
+			saveAnchorsIfDue(now);
+			return;
+		}
 
 		int scanned = 0;
 		int typeHits = 0;
@@ -323,6 +313,7 @@ public final class MinecartChunkLoader {
 
 				UUID cartId = entity.getUUID();
 				boolean onRail = isOnRail(level, entity, rails);
+				boolean withinGrace = false;
 				if (onRail) {
 					LAST_ON_RAIL.put(cartId, now);
 				} else {
@@ -330,7 +321,7 @@ public final class MinecartChunkLoader {
 					// 也可能整台机器正被活塞推着走——此时方块会临时变成 moving_piston。
 					// 前者靠宽限撑过去，后者按「已被认定的加载器矿车」继续续票。
 					Integer lastSeen = LAST_ON_RAIL.get(cartId);
-					boolean withinGrace = lastSeen != null && now - lastSeen <= RAIL_GRACE_TICKS;
+					withinGrace = lastSeen != null && now - lastSeen <= RAIL_GRACE_TICKS;
 					boolean carriedByPiston = !withinGrace
 							&& ANCHORS.containsKey(cartId)
 							&& isOnMovingPiston(level, entity);
@@ -351,9 +342,9 @@ public final class MinecartChunkLoader {
 				}
 
 				// +2：把「半径 R 内实体刻」换算成 addTicketWithRadius 需要的 ticket 半径
-				grantTicket(level, cartId, entity.chunkPosition(), ticketRadius);
+				grantTicket(level, cartId, entity.chunkPosition(), ticketRadius, withinGrace);
 				matched++;
-				recordAnchor(level, entity, nowMs);
+				if (!withinGrace) recordAnchor(level, entity, nowMs);
 				if (CcuRules.debugLog && hitPositions.size() < MAX_SAMPLES) {
 					String where = entity.blockPosition().toShortString();
 					if (!hitPositions.contains(where)) {
@@ -461,22 +452,22 @@ public final class MinecartChunkLoader {
 
 	// ---------------------------------------------------------------- 锚点持久化与自举
 
-	private static Path anchorsPath() {
-		return FabricLoader.getInstance().getConfigDir()
-				.resolve("carpet-ccu-addition").resolve("minecart-anchors.json");
-	}
-
 	/**
 	 * 读取上次记录下来的锚点，全部标记为「待自举」，等 tick 里按维度逐个尝试加载。
 	 */
-	public static void loadAnchors() {
+	public static void loadAnchors(MinecraftServer server) {
+		anchorsPath = WorldFiles.resolve(server, "minecart-anchors.json");
+		LAST_ON_RAIL.clear();
+		LAST_GRANT_POS.clear();
+		IDLE.clear();
+		lastAnchorSave = -1;
 		ANCHORS.clear();
 		BOOTSTRAPPING.clear();
 		LAST_MATCHED.clear();
 		bootstrapDeadline = -1;
 		anchorsDirty = false;
 
-		Path path = anchorsPath();
+		Path path = anchorsPath;
 		if (!Files.isRegularFile(path)) {
 			return;
 		}
@@ -523,9 +514,8 @@ public final class MinecartChunkLoader {
 		anchorsDirty = false;
 		lastAnchorSave = now;
 
-		Path path = anchorsPath();
+		Path path = anchorsPath;
 		try {
-			Files.createDirectories(path.getParent());
 			JsonObject json = new JsonObject();
 			ANCHORS.forEach((id, anchor) -> {
 				JsonObject entry = new JsonObject();
@@ -534,7 +524,7 @@ public final class MinecartChunkLoader {
 				entry.addProperty("chunkZ", anchor.pos().z);
 				json.add(id.toString(), entry);
 			});
-			Files.writeString(path, GSON.toJson(json), StandardCharsets.UTF_8);
+			WorldFiles.write(path, GSON.toJson(json));
 		} catch (Exception e) {
 			// 写失败就把 dirty 立回去，下个周期再试
 			anchorsDirty = true;
@@ -548,105 +538,45 @@ public final class MinecartChunkLoader {
 	 * <p>区块真正加载出来后就能判断矿车还在不在：在就交给正常扫描接管，不在就丢掉这条锚点。
 	 * 等待超过 {@link #BOOTSTRAP_GRACE_TICKS} 还加载不出来的也丢掉，避免永久吊着一块区块。</p>
 	 */
-	private static void updateAnchors(MinecraftServer server, int now, long nowMs, int ticketRadius) {
-		if (bootstrapDeadline < 0) {
-			bootstrapDeadline = now + BOOTSTRAP_GRACE_TICKS;
-		}
-
-		if (!BOOTSTRAPPING.isEmpty()) {
-			Iterator<UUID> iterator = BOOTSTRAPPING.iterator();
-			while (iterator.hasNext()) {
-				UUID id = iterator.next();
-				Anchor anchor = ANCHORS.get(id);
-				if (anchor == null) {
-					iterator.remove();
-					continue;
-				}
-				ServerLevel level = findLevel(server, anchor.dimensionId());
-				if (level == null) {
-					// 维度还没加载好，下个周期再试
-					continue;
-				}
-				if (level.getChunkSource().getChunkNow(anchor.pos().x, anchor.pos().z) != null) {
-					if (level.getEntity(id) != null) {
-						CcuServer.debug("矿车加载器：锚点已找回矿车 %s @ %s", id, anchor.pos());
-					} else {
-						CcuServer.debug("矿车加载器：锚点区块已加载但没有这辆矿车，丢弃锚点 %s @ %s", id, anchor.pos());
-						ANCHORS.remove(id);
-						LAST_MATCHED.remove(id);
-						LAST_GRANT_POS.remove(id);
-						anchorsDirty = true;
+	private static void updateAnchors(MinecraftServer server, int now, long nowMs, int ticketRadius, boolean scan) {
+		if (bootstrapDeadline < 0) bootstrapDeadline = now + BOOTSTRAP_GRACE_TICKS;
+		Iterator<Map.Entry<UUID, Anchor>> it = ANCHORS.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<UUID, Anchor> entry = it.next();
+			UUID id = entry.getKey();
+			Anchor anchor = entry.getValue();
+			ServerLevel level = findLevel(server, anchor.dimensionId());
+			Entity cart = level == null ? null : level.getEntity(id);
+			if (cart == null || cart.isRemoved()) {
+				// 重启时区块可见不代表实体已加载。只有自举期间才允许为未找到的车临时拉起区块。
+				if (BOOTSTRAPPING.contains(id) && now <= bootstrapDeadline
+						&& (level == null || !level.areEntitiesLoaded(anchor.pos().toLong()))) {
+					if (level != null) {
+						level.getChunkSource().addTicketWithRadius(MINECART_TICKET, anchor.pos(), ticketRadius);
 					}
-					iterator.remove();
 					continue;
 				}
-				if (now > bootstrapDeadline) {
-					CcuServer.debug("矿车加载器：等了 %d 刻仍未加载出锚点区块 %s，丢弃锚点",
-							BOOTSTRAP_GRACE_TICKS, anchor.pos());
-					ANCHORS.remove(id);
-					LAST_MATCHED.remove(id);
-					anchorsDirty = true;
-					iterator.remove();
-					continue;
-				}
-				// 先挂票把区块拉起来，下一轮（或下下轮）就能看到矿车
-				grantTicket(level, id, anchor.pos(), ticketRadius);
-			}
-		}
-
-		// 锚点保活：最近 ANCHOR_KEEPALIVE_TICKS 内确认过的矿车，按锚点位置继续挂票。
-		// 这样即使某几轮判定不到铁轨（机器正被活塞推着走、区块刚被卸载），票也不会断，
-		// 避免「断票 -> 区块卸载 -> 矿车实体一起被卸载 -> 再也扫不到」的连锁。
-		int keepAlive = 0;
-		for (Map.Entry<UUID, Anchor> entry : ANCHORS.entrySet()) {
-			if (BOOTSTRAPPING.contains(entry.getKey())) {
-				continue;
-			}
-			Long lastMatch = LAST_MATCHED.get(entry.getKey());
-			if (lastMatch == null || nowMs - lastMatch > ANCHOR_KEEPALIVE_MS) {
-				continue;
-			}
-			ServerLevel level = findLevel(server, entry.getValue().dimensionId());
-			if (level == null) {
-				continue;
-			}
-			grantTicket(level, entry.getKey(), entry.getValue().pos(), ticketRadius);
-			keepAlive++;
-		}
-		if (keepAlive > 0 && keepAlive != lastKeepAlive) {
-			CcuServer.debug("矿车加载器：%d 个锚点按记忆维持加载", keepAlive);
-		}
-		lastKeepAlive = keepAlive;
-
-		// 定期校验：区块已加载却找不到对应矿车的锚点，清掉，避免配置文件无限增长
-		if (now % ANCHOR_VALIDATE_TICKS == 0) {
-			boolean removedAny = false;
-			Iterator<Map.Entry<UUID, Anchor>> iterator = ANCHORS.entrySet().iterator();
-			while (iterator.hasNext()) {
-				Map.Entry<UUID, Anchor> entry = iterator.next();
-				if (BOOTSTRAPPING.contains(entry.getKey())) {
-					continue;
-				}
-				ServerLevel level = findLevel(server, entry.getValue().dimensionId());
-				if (level == null) {
-					continue;
-				}
-				ChunkPos pos = entry.getValue().pos();
-				if (level.getChunkSource().getChunkNow(pos.x, pos.z) == null) {
-					// 区块没加载，无法判断矿车是否还在，先留着
-					continue;
-				}
-				if (level.getEntity(entry.getKey()) == null) {
-					LAST_MATCHED.remove(entry.getKey());
-					LAST_GRANT_POS.remove(entry.getKey());
-					IDLE.remove(entry.getKey());
-					iterator.remove();
-					removedAny = true;
-				}
-			}
-			if (removedAny) {
+				it.remove();
+				BOOTSTRAPPING.remove(id);
+				LAST_ON_RAIL.remove(id);
+				LAST_MATCHED.remove(id);
+				LAST_GRANT_POS.remove(id);
+				IDLE.remove(id);
 				anchorsDirty = true;
+				continue;
 			}
+			BOOTSTRAPPING.remove(id);
+			// 全量扫描会在下面对它续票，避免一轮挂两次，或把旧位置误判成静止。
+			if (scan || !types().contains(idOfEntity(cart))) continue;
+			boolean confirmed = isOnRail(level, cart, rails()) || isOnMovingPiston(level, cart);
+			if (confirmed) {
+				LAST_ON_RAIL.put(id, now);
+				recordAnchor(level, cart, nowMs);
+			} else {
+				Integer seen = LAST_ON_RAIL.get(id);
+				if (seen == null || now - seen > RAIL_GRACE_TICKS) continue;
+			}
+			grantTicket(level, id, cart.chunkPosition(), ticketRadius, !confirmed);
 		}
 	}
 
@@ -693,9 +623,10 @@ public final class MinecartChunkLoader {
 	 * <p>「同一位置」按区块算而不是按精确坐标：矿车停在原地时可能因为被挤压、贴轨而
 	 * 抖动零点几个方块，按坐标比会被当成「在动」，按区块比才稳定。</p>
 	 */
-	private static void grantTicket(ServerLevel level, UUID cartId, ChunkPos pos, int ticketRadius) {
+	private static void grantTicket(ServerLevel level, UUID cartId, ChunkPos pos, int ticketRadius, boolean grace) {
 		ChunkPos previous = LAST_GRANT_POS.put(cartId, pos);
-		boolean idle = pos.equals(previous);
+		// 宽限内只补短票，离轨后最多 100 + 300 刻，不能继续刷新静止长票。
+		boolean idle = !grace && pos.equals(previous);
 		if (idle != IDLE.contains(cartId)) {
 			if (idle) {
 				IDLE.add(cartId);

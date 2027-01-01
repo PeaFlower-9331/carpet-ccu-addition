@@ -1,208 +1,139 @@
 # Carpet CCU Addition
 
-> [!WARNING]
-> **本模组仍处于开发状态。** 部分功能会修改存档内容（如载具、区块加载票、方块复原、假人配置等），
-> 使用前请务必**备份存档**，并先在测试世界中验证。
+**[中文](README.md) · [English](README_en.md)**　|　[正式版下载](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases/latest) · [测试版与历史版本](https://github.com/PeaFlower-9331/carpet-ccu-addition-releases) · [反馈问题](https://github.com/PeaFlower-9331/carpet-ccu-addition/issues)
 
-[![License](https://img.shields.io/github/license/PeaFlower-9331/carpet-ccu-addition)](https://github.com/PeaFlower-9331/carpet-ccu-addition/blob/main/LICENSE)
-[![GitHub](https://img.shields.io/github/stars/PeaFlower-9331/carpet-ccu-addition?logo=github&label=GitHub)](https://github.com/PeaFlower-9331/carpet-ccu-addition)
-[![MC Versions](https://img.shields.io/badge/Minecraft-1.21.10%20%7C%201.21.11-00AF5C)](https://github.com/PeaFlower-9331/carpet-ccu-addition)
+为 Fabric Carpet 服务器提供假人批量操作、区块加载和蛙明灯农场优化。所有规则都在 `/carpet` 下管理，无需另外记一套管理命令。
 
-**中文** | [English](README_en.md)
+## 安装 0.2.4
 
-一个 [Carpet Mod](https://github.com/gnembon/fabric-carpet) 的附属，围绕**假人**与**区块加载**提供几项服务端功能。
+| Minecraft | 安装包 | 对应的 Carpet 构建 | 功能 |
+| --- | --- | --- | --- |
+| 1.21.11 | [下载 1.21.11 JAR](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases/download/v0.2.4/carpet-ccu-addition-0.2.4-mc1.21.11.jar) | 1.4.193+v251211 | 全部 19 条规则 |
+| 1.21.10 | [下载 1.21.10 JAR](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases/download/v0.2.4/carpet-ccu-addition-0.2.4-mc1.21.10.jar) | 1.4.188+v251016 | 18 条规则，不含青蛙优化 |
 
-默认配置下不会改变任何原版行为，所有功能都由规则开关控制。
+1. 停服，备份存档和 `config/carpet-ccu-addition/`。**从 0.2.3 或更早版本升级，先看[迁移说明](#升级与回退)。**
+2. 使用 Java 21、[Fabric Loader](https://fabricmc.net/) 和匹配游戏版本的 [Carpet](https://github.com/gnembon/fabric-carpet)。把对应的一个 JAR 放进服务端 `mods/`，移走旧版 CCU。
+3. 开服后用管理员账号执行 `/carpet list CCU`。假人档案预加载和重连恢复骑乘默认开启，农场优化、区块加载器、透明方块和 OneBot 默认关闭。
 
-## 依赖
+## 快速上手
 
-| 名称 | 类型 | 链接 |
+| 想做什么 | 命令 | 前提 |
 | --- | --- | --- |
-| Carpet Mod | 必需 | https://github.com/gnembon/fabric-carpet |
-| Fabric Loader | 必需 | https://fabricmc.net/ |
-| Carpet Org Addition | 可选（`batch action` 需要） | https://github.com/fcsailboat/Carpet-Org-Addition |
-| Carpet TIS Addition | 可选（`rejoin` 命令与保留载具需要） | https://github.com/Fallen-Breath/fabric-carpet-tis-addition |
-| GugleCarpetAddition | 可选（假人驻留 `fakePlayerResident` 配合保留载具） | https://github.com/Gu-ZT/gugle-carpet-addition |
+| 让密集青蛙只定点捕食 | `/carpet frogFarmOptimization ai` | 仅 1.21.11，见下方触发条件 |
+| 把假人 bot1 的额外加载半径设为 16 区块 | `/player bot1 load 16` | bot1 在线 |
+| 让 bot_1 到 bot_45 每 5 刻攻击一次 | `/playerManager batch bot 1 45 attack interval 5` | 安装 [Carpet Org Addition](https://github.com/fcsailboat/Carpet-Org-Addition) |
+| 用普通矿车和探测铁轨加载区块 | `/carpet minecartChunkLoader true` | 使用默认矿车与铁轨类型 |
+| 临时加载 3×3 区块 | `/carpet namedItemChunkLoader true` | 丢出改名为「区块加载器」的物品 |
 
-## 支持版本
+直接改规则只对本次运行生效。要为当前存档保存设置，用 `/carpet setDefault <规则名> <值>`。用 `/carpet removeDefault <规则名>` 移除已保存的设置。
 
-| Minecraft | 状态 |
-| --- | --- |
-| 1.21.11 | 主目标版本 |
-| 1.21.10 | 同步构建 |
+## 蛙明灯农场（仅 1.21.11）
 
-## 版本号
+**第一只小岩浆怪由青蛙按原版方式捕食。** 每只青蛙独立判断，必须同时满足以下条件才进入优化。
 
-版本号遵循 `X.Y.Z`，同一版本内按三档推进：
+- **吃过**。这只青蛙在最近 6000 个游戏刻内成功吞食过最小号岩浆怪。20 TPS 下约为 5 分钟。吃史莱姆、出舌落空、其他青蛙吃到都不算。
+- **够密集**。以这只青蛙为中心，半径 8 格的球内至少有 5 只其他活青蛙，连自己共 6 只。带 `NoAI` 的青蛙只参与计数。
 
-| 渠道 | 版本格式 | 示例 | Git tag | GitHub Release |
-| --- | --- | --- | --- | --- |
-| 测试版 | `X.Y.Z-beta.N` | `0.1.0-beta14` | `v0.1.0-beta14` | 发布仓库（Pre-release） |
-| 预览版 | `X.Y.Z-rc.N` | `0.1.0-rc.1` | `v0.1.0-rc.1` | 发布仓库（Pre-release） |
-| 正式版 | `X.Y.Z` | `0.1.0` | `v0.1.0` | 主仓库 + 发布仓库（Latest） |
-
-- 同一 `X.Y.Z` 依次经过测试版 → 预览版 → 正式版；正式版发布后再有改动升 `Z`
-  （新增功能可升 `Y`），测试版从 `-beta.1` 重新计数。
-- 测试版与预览版都可能改行为；正式版之间只修 bug、做兼容，不改规则名与含义。
-- `*-rc.N` 即 release candidate（预览版），与测试版一样在发布仓库标为 Pre-release。
-
-## 下载
-
-- **正式版**：[主仓库 Releases](https://github.com/PeaFlower-9331/carpet-ccu-addition/releases)
-- **全部版本**（测试版 / 预览版 / 正式版）：[carpet-ccu-addition-releases](https://github.com/PeaFlower-9331/carpet-ccu-addition-releases/releases)
-
-主仓库的 Releases 只保留正式版；测试版与预览版只在主仓库打 tag，安装包统一发在发布仓库，正式版也会同步一份过去。
-
-## 规则
-
-规则全部挂在 Carpet 主设置管理器下，用 `/carpet <规则名> <值>` 读写；分类为 `CCU`，子分类为 `假人`（`CCU_fake_player`）与 `矿车`（`CCU_minecart`）。
-
-```bash
-/carpet list CCU                 # 本模组全部规则
-/carpet list CCU_fake_player     # 假人相关
-/carpet list CCU_minecart        # 矿车加载器
-```
-
-| 规则 | 类型 | 默认值 | 分类 | 说明 |
-| --- | --- | --- | --- | --- |
-| `fakePlayerSpawnPreload` | boolean | `true` | CCU / 假人 | `/player <名字> spawn` 时先异步预加载档案再召唤，速度慢时在快捷栏上方显示进度 |
-| `fakePlayerRejoinKeepRiding` | boolean | `true` | CCU / 假人 | 假人重新上线（TIS `rejoin` / GCA 假人驻留）后回到原来乘坐的载具 |
-| `commandBatchPlayerAction` | string | `"ops"` | CCU / 假人 / command | 批量假人动作命令的可用级别，取值同 `commandPlayer` |
-| `commandPlayerLoadRange` | string | `"ops"` | CCU / 假人 / command | 加载范围命令的可用级别，取值同 `commandPlayer` |
-| `minecartChunkLoader` | boolean | `false` | CCU / 矿车 | 矿车加载器总开关 |
-| `minecartLoaderTypes` | 预设 | `minecart` | CCU / 矿车 | 触发加载的矿车种类（单选，原版七种之一） |
-| `minecartLoaderRails` | 预设 | `detector_rail` | CCU / 矿车 | 触发加载的铁轨种类（单选，原版四种之一） |
-| `minecartLoaderRange` | int | `3` | CCU / 矿车 | 矿车周围保持加载的区块半径（1–32） |
-| `minecartScanInterval` | int | `100` | CCU / 矿车 | 扫描间隔（刻）：判定铁轨、续票、发现新车都在这一轮 |
-| `namedItemChunkLoader` | boolean | `false` | CCU | 名字为「区块加载器」的掉落物充当加载器（3×3 实体刻，5 分钟后消失） |
-| `namedItemChunkLoaderName` | string | `"区块加载器"` | CCU | 掉落物要重命名成什么名字才算加载器 |
-| `betaTransparentNightmarishBlock` | 预设 | `false` | CCU | 透明试炼方块（beta）：宝库/刷怪笼/紫水晶母岩变幽灵方块 |
-| `debugLog` | boolean | `false` | CCU | 输出详细生命周期日志，便于排查 |
-
-## 命令
-
-命令都并入 Carpet / Carpet Org Addition 原有的命令树，本模组不注册独立命令。
-
-### 批量假人动作
-
-需要 Carpet Org Addition。`/player` 的每个动作都挂成它自带 `spawn` / `kill` / `drop` 的兄弟子命令：
-
-```
-/playerManager batch <前缀> <起始> <结束> <动作> [动作参数...]
-```
-
-```bash
-/playerManager batch bot 1 45 use continuous      # 批量连续右键
-/playerManager batch bot 1 45 attack interval 5  # 每 5 刻攻击一次
-/playerManager batch bot 1 45 look north          # 批量转向
-/playerManager batch all 1 1 stop                 # 全部停下
-```
-
-动作名与参数都有 Tab 补全，节点直接从 `/player` 命令树复制，Carpet 新增动作会自动出现。
-目标写法与 Carpet Org 一致：`batch bot 1 45` 对应 `bot_1` … `bot_45`。
-一次最多 10000 个编号，区间写得过大时命令会直接拒绝，避免把主线程卡住。
-
-### 假人上线后保留载具
-
-`rejoin` 命令由 Carpet TIS Addition 提供，假人驻留由 GugleCarpetAddition 的 `fakePlayerResident` 提供；
-本模组只补规则：假人在这些情况下重新上线时**回到原来乘坐的载具**。
-
-```
-/player bot1 rejoin
-```
-
-对照：
-
-| 命令 | 位置 | 骑乘 |
+| `frogFarmOptimization` | 适用场景 | 行为 |
 | --- | --- | --- |
-| `/player bot1 spawn` | 命令执行点（Carpet 原版） | 下车 |
-| `/player bot1 rejoin` | 存档位置（TIS 提供） | 保留（本模组 `fakePlayerRejoinKeepRiding`） |
-| 服务器重启（GCA `fakePlayerResident`） | 存档位置 | 保留（本模组 `fakePlayerRejoinKeepRiding`） |
+| `off`（默认） | 普通生存、繁殖、调试 | 保留原版行为，仍记录成功吞食的时间 |
+| `ai` | 依赖水流、碰撞或重力的农场 | 跳过普通 AI，保留物理和环境伤害 |
+| `freeze` | 青蛙位置固定的农场 | 再跳过常规实体刻，仍处理定点捕食、直接受击和死亡 |
 
-实现方式：从 playerdata 的 `RootVehicle` 读出载具 UUID，等它的区块加载出来后让假人重新上座；
-只上座、不生成载具（不会出现重复矿车），载具必须在 8 格内且最多等 15 秒，
-所以 `/player <名字> spawn` 到别处时不会把人拽回老位置。
+两档都不会寻路、追逐、恐慌逃跑、吃史莱姆或主动繁殖。把小岩浆怪送到距青蛙 **小于 1.75 格**、视线无遮挡的位置。每 8 刻扫描一次，快速穿过的猎物可能漏掉。拉取、伤害和蛙明灯掉落沿用原版吞食流程。
 
-两个前置 mod 都没装时规则不生效，也不会报错。
+每次吞食刷新计时。到期恢复原版行为，邻蛙数量每 20 刻复查。进食时间随青蛙存档，区块卸载时世界时间继续推进，停服期间暂停。升级后没有记录的青蛙要先吃一次。
 
-### 假人加载范围
+> [!CAUTION]
+> `freeze` 下即使拆掉脚下方块，青蛙也可能悬空。重力、水流、火焰和状态效果不再正常推进。改造农场前先执行 `/carpet frogFarmOptimization off`。
 
-```
-/player <假人名> load [半径|default]
-```
+## 假人管理
 
-```bash
-/player bot1 load            # 查看当前设置
-/player bot1 load 10         # 调到 10 区块（只能调大，无法小于服务器视距）
-/player bot1 load default    # 恢复默认
-```
+用 `/carpet list CCU_fake_player` 查看相关规则。两个命令权限默认均为 `ops`，也可设为 `true`、`false` 或权限等级 `0` 至 `4`。
 
-每 20 刻按假人所在区块强制补票、从不撤票，所以多个假人半径重叠时不会互相把票删掉；
-假人移动或下线后，旧位置的票最多 15 秒自动过期。
+| 规则 | 默认值 | 行为 |
+| --- | --- | --- |
+| `fakePlayerSpawnPreload` | `true` | 后台解析 UUID 和皮肤，耗时较长时显示进度，避免同名重复预加载 |
+| `fakePlayerRejoinKeepRiding` | `true` | 在重连或驻留恢复时寻找原载具，最多等待 15 秒，距离上限 8 格 |
+| `commandBatchPlayerAction` | `ops` | 为 Carpet Org 的批量命令补充 Carpet 动作，支持 Tab 补全 |
+| `commandPlayerLoadRange` | `ops` | 单独给假人增加加载范围，半径 1–32 区块，不能缩小服务器原有加载范围 |
 
-## 透明试炼方块（beta）
+**骑乘恢复**支持 [Carpet TIS Addition](https://github.com/Fallen-Breath/fabric-carpet-tis-addition) 的 `/player bot1 rejoin` 和 [GugleCarpetAddition](https://github.com/Gu-ZT/gugle-carpet-addition) 的 `fakePlayerResident`。只回到已有载具，不会复制矿车。普通 `/player bot1 spawn` 仍在命令位置下车。
 
-把宝库、不祥宝库、试炼刷怪笼、紫水晶母岩变成幽灵方块：抗爆、不可破坏、不导电、非玩家实体可穿过，
-活塞推过后会按原状态复原。
+**批量操作**按前缀和编号选取，单次编号跨度最多 10000。`all` 或 `*` 表示全部假人。下面的三条命令依次让一组假人持续右键、朝北看、停止动作。
 
-```bash
-/carpet betaTransparentNightmarishBlock trial    # 宝库 + 不祥宝库 + 试炼刷怪笼
-/carpet betaTransparentNightmarishBlock amethyst # 紫水晶母岩
-/carpet betaTransparentNightmarishBlock both     # 全部
+```mcfunction
+/playerManager batch bot 1 45 use continuous
+/playerManager batch bot 1 45 look north
+/playerManager batch bot 1 45 stop
 ```
 
-- 玩家（含假人）仍然有碰撞，只有非玩家实体能穿过
-- 规则只要不是 `false`，紫水晶芽就停止生长
-- 复原最多等 15 分钟，超时落盘，下次开服继续
+**加载半径**用 `/player bot1 load` 查询，用 `/player bot1 load default` 恢复默认。设置保存在 `config/carpet-ccu-addition/load-range.json`。移动或下线后，旧位置的加载票最多再保留 300 刻。
 
-## 掉落物区块加载器
+## 区块加载器
 
-丢一个重命名成「区块加载器」的掉落物就能当加载器：每 5 秒给周围 3×3 区块挂强加载票（实体刻），
-掉落物 5 分钟（6000 刻）后自然消失即停止。
+### 矿车
 
-```bash
-/carpet namedItemChunkLoader true
+用 `/carpet list CCU_minecart` 查看配置。先选类型和范围，再开启总开关。以默认半径 3 为例，矿车所在区块和周围共 7×7 区块获得实体刻。
+
+| 规则 | 默认值 | 用途 |
+| --- | --- | --- |
+| `minecartChunkLoader` | `false` | 开启矿车加载 |
+| `minecartLoaderTypes` | `minecart` | 单选一种原版矿车，如 `hopper_minecart` |
+| `minecartLoaderRails` | `detector_rail` | 单选探测、普通、动力或激活铁轨 |
+| `minecartLoaderRange` | `3` | 半径 1–32 区块，覆盖面积随半径平方增长 |
+| `minecartScanInterval` | `100` | 全量扫描间隔 1–1200 刻。间隔太长可能漏掉短暂停车 |
+
+每 100 刻另外核实已知矿车并续票。已登记的矿车支持活塞推动期间的加载和重启后恢复。离轨宽限最多 100 刻，矿车移除后停止续票，已有票按期限失效。
+
+### 掉落物
+
+`namedItemChunkLoader` 默认关闭。开启后，物品的自定义名称必须与 `namedItemChunkLoaderName` 完全相同，默认为 `区块加载器`，区分大小写。每 100 刻检查一次，全服最多处理 256 个，重启后不会主动加载掉落物所在区块。
+
+中心 3×3 区块运行实体刻。物品被捡起或自然消失后不再续票，已有票最多再保留 300 刻。其他加载来源仍可能让区块继续运行。
+
+## 透明试炼方块（实验性）
+
+`betaTransparentNightmarishBlock` 可选 `false`（默认）、`trial`（宝库、不祥宝库和试炼刷怪笼）、`amethyst`（紫水晶母岩）或 `both`（全部）。
+
+生效的方块抗爆、不可破坏、不导电。非玩家实体可以穿过，玩家和假人仍有碰撞。活塞推过时方块会暂时消失，位置空出并稳定后按原状态复原。失败记录会保留重试。**任意非关闭模式都会暂停紫水晶芽生长。** 请先在存档副本上验证机器。详见[复原机制](docs/rules.md#复原细节)。
+
+## OneBot v11
+
+为 NapCat 等客户端提供反向 WebSocket 服务端和群消息接口。默认不会连接 QQ 群或自动转发游戏聊天。
+
+1. 在服务端设置环境变量 `CCU_ONEBOT_TOKEN`，或把令牌写入仅服务端可读的 `config/carpet-ccu-addition/onebot-token.txt`。环境变量优先，缺少令牌时不会监听。
+2. 将客户端反向 WebSocket 地址指向 `ws://<服务器地址>:8765/`，设置相同的 Bearer 令牌。服务监听所有网卡，请限制可访问该端口的来源。
+3. 执行 `/carpet oneBotWsEnabled true`。修改令牌文件后执行 `/reload`，修改环境变量后重启服务端。
+
+| 规则 | 默认值 | 用途 |
+| --- | --- | --- |
+| `oneBotWsEnabled` | `false` | 监听开关 |
+| `oneBotWsPort` | `8765` | 监听端口 |
+| `oneBotTestGroup` | `0` | 设为目标群号后，客户端连接时会向该群发送测试消息。0 表示关闭 |
+| `oneBotTestMessage` | `【Carpet CCU】OneBot WebSocket 服务端已连接 ✔` | 连接测试内容 |
+| `oneBotTestTodo` | `false` | 将测试消息设为群待办，需要客户端支持 `set_group_todo` |
+
+## 升级与回退
+
+从 0.2.4-beta.1 或 beta.2 升级，保留同一存档和配置，替换对应版本的 JAR。已完成迁移的文件无需再次复制。
+
+从 0.2.3、基于它的 frog 测试包或更早版本升级，请在停服备份后检查两项变化。
+
+1. **按世界保存的记录**。旧目录 `config/carpet-ccu-addition/` 中的 `minecart-anchors.json` 与 `nightmarish-blocks.json` 可能混有多个世界的坐标。确认所属世界后再复制到 `<存档>/data/carpet-ccu-addition/`。已有同名文件时先核对内容，不要直接覆盖。新版不会自动导入。
+2. **OneBot 令牌**。如果使用过 `oneBotWsToken`，请作废旧令牌，并从存档的 `carpet.conf` 删除该行。按照上方步骤配置新令牌，同时更新客户端。
+
+回退时一起恢复旧 JAR、存档和配置备份。排查问题时可临时打开 `/carpet debugLog true`，默认值为 `false`。提交日志前请移除令牌、群号和其他隐私信息。
+
+## 构建与测试
+
+使用 JDK 21。在 Windows 上将 `./gradlew` 换为 `.\gradlew.bat`。普通构建运行单元测试，成品位于 `build/libs/`。
+
+```sh
+./gradlew buildAndGather
+./gradlew -I versions/1.21.11/gametest.gradle :1.21.11:runServer
 ```
 
-- 只认名字正好是「区块加载器」的掉落物（可用 `namedItemChunkLoaderName` 改），农场产物不会触发
-- 3×3 全部实体刻；紧挨的一圈（5×5 以内）是方块刻，再外一圈（7×7 以内）只加载不刻
-- 同时最多 256 个，重启后不保留
+第二条命令运行 1.21.11 的蛙明灯 GameTest。游戏测试依赖仅用于该次运行。开发时请参阅[项目约定](docs/reference-notes.md)和[规则说明](docs/rules.md)。
 
-## 构建
-
-需要 JDK 21。
-
-```bash
-./gradlew buildAndGather     # 构建 settings.json 里登记的所有版本，产物汇总到 build/libs
-./gradlew :1.21.11:build     # 只构建单个版本
-```
-
-`*-dev.jar` 是开发用（未重映射），**不要**发到服务器。
-
-当前按 `1.21.11-1.4.193` / `1.21.10-1.4.188` 两个 Carpet 版本验证。
-部分 mixin 的目标是 Carpet 内部的 lambda 方法名（`lambda$createFake$1/2`），升级 Carpet 后请先跑一次
-开发服确认能正常加载假人；不兼容时会在加载 `EntityPlayerMPFake` 时直接报错，而不是悄悄失效。
-
-## 目录结构
-
-```
-carpet-ccu-addition/
-├── settings.json                    # 登记要构建的 MC 版本
-├── settings.gradle                  # 每个版本一个子项目，共用 common.gradle
-├── common.gradle                    # Loom / Carpet 依赖 / 打包
-├── versions/<mcver>/gradle.properties
-└── src/main/
-    ├── java/com/ccu/addition/
-    │   ├── CcuMod.java              # ModInitializer 入口
-    │   ├── CcuServer.java           # CarpetExtension 生命周期
-    │   ├── CcuRules.java            # 全部规则字段
-    │   ├── CcuRuleRegistrar.java    # 规则注册进 /carpet
-    │   ├── command/                 # 并入原生命令树的子命令
-    │   ├── feature/                 # 档案预加载 / 加载范围 / 载具恢复 / 矿车加载器
-    │   └── mixin/                   # 按目标类分包：entity / command / level / block
-    └── resources/assets/carpet-ccu-addition/lang/
-```
-
-## 许可证
-
-MIT，见 [LICENSE](LICENSE)。
+[MIT 许可证](LICENSE)

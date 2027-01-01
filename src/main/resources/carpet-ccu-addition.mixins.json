@@ -2,6 +2,7 @@
 	"required": true,
 	"minVersion": "0.8",
 	"package": "com.ccu.addition.mixin",
+	"plugin": "com.ccu.addition.CompatMixins",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
 		"entity.EntityPlayerMPFakeMixin",
@@ -12,8 +13,7 @@
 		"block.BlockStateBaseMixin",
 		"block.BuddingAmethystBlockMixin",
 		"block.PistonBaseBlockMixin",
-		"player.PlayerListMixin",
-		"compat.BatchSpawnTaskMixin"
+		"player.PlayerListMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

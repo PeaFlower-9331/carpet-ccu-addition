@@ -36,6 +36,22 @@ public final class RejoinState {
 	private static boolean tisResolved = false;
 	private static ThreadLocal<Boolean> tisFlag = null;
 
+	private static final ThreadLocal<Boolean> RESIDENT = new ThreadLocal<>();
+
+	public static boolean isResident() {
+		return Boolean.TRUE.equals(RESIDENT.get());
+	}
+
+	public static void runResident(Runnable action) {
+		boolean nested = isResident();
+		RESIDENT.set(true);
+		try {
+			action.run();
+		} finally {
+			if (!nested) RESIDENT.remove();
+		}
+	}
+
 	private RejoinState() {
 	}
 

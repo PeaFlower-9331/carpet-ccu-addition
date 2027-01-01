@@ -2,24 +2,26 @@ package com.ccu.addition;
 
 import carpet.CarpetExtension;
 import carpet.CarpetServer;
-import carpet.api.settings.Rule;
 import carpet.utils.Translations;
 import carpet.patches.EntityPlayerMPFake;
+import com.ccu.addition.command.Attachment;
 import com.ccu.addition.command.BatchPlayerActionCommand;
 import com.ccu.addition.command.LoadRangeCommand;
 import com.ccu.addition.feature.FakePlayerChunkLoader;
 import com.ccu.addition.feature.FakePlayerJoinControl;
 import com.ccu.addition.feature.FakePlayerRideRestore;
+import com.ccu.addition.feature.FakePlayerSpawnPreloader;
+import com.ccu.addition.feature.PreloadStatus;
 import com.ccu.addition.feature.ItemChunkLoader;
 import com.ccu.addition.feature.MinecartChunkLoader;
 import com.ccu.addition.feature.NightmarishBlockStore;
 import com.ccu.addition.feature.onebot.OneBotServer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.lang.reflect.Field;
 import java.util.Map;
 
 /**
@@ -77,17 +79,18 @@ public class CcuServer implements CarpetExtension {
 	@Override
 	public void onServerLoaded(MinecraftServer server) {
 		debug("服务器已加载");
+		attachAttempts = 0;
 		// 先挂 /player <名字> load，再把 /player 的动作整棵复制到 Carpet Org 的批量命令下：
 		// 顺序反了会漏掉 load 这个动作
 		attachCommands(server);
 		// 读取假人加载范围配置（按名字保存，重新召唤后依然生效）
 		FakePlayerChunkLoader.load();
 		// 读取上次没复原完的透明试炼方块
-		NightmarishBlockStore.load();
+		NightmarishBlockStore.load(server);
 		// OneBot WebSocket 服务端（规则开启时启动）
 		OneBotServer.tick();
 		// 读取矿车锚点：重启后先把这些矿车所在区块加载起来，否则扫不到实体、加载器会一直空转
-		MinecartChunkLoader.loadAnchors();
+		MinecartChunkLoader.loadAnchors(server);
 	}
 
 	@Override
@@ -112,11 +115,12 @@ public class CcuServer implements CarpetExtension {
 		}
 		// 假人加载范围：按配置给假人所在区块强制补票（内部每 20 刻一次）
 		FakePlayerChunkLoader.tick(server);
+		PreloadStatus.tick(server);
 		// 假人重新上线后回到原来的载具（GCA 假人驻留 / TIS rejoin）
 		FakePlayerRideRestore.tick(server);
 		// 透明试炼方块：等活塞走开后把方块放回去
 		NightmarishBlockStore.tick(server);
-		// OneBot 服务端：每 20 刻对账一次规则（开关/端口/token）
+		// OneBot 服务端：每 20 刻检查开关与端口
 		if (server.getTickCount() % 20 == 0) {
 			OneBotServer.tick();
 		}
@@ -142,15 +146,7 @@ public class CcuServer implements CarpetExtension {
 	 * 登录时复查挂载并只给该玩家重发命令树（不打扰其他在线玩家）。
 	 */
 	private void refreshCommandsFor(MinecraftServer server, ServerPlayer player) {
-		boolean batch = BatchPlayerActionCommand.attachToBatchCommand(server) > 0;
-		boolean load = LoadRangeCommand.attachToPlayerCommand(server) > 0;
-		if (batch) {
-			commandsAttached = true;
-		}
-		if (load) {
-			loadRangeAttached = true;
-		}
-		if (!batch && !load) {
+		if (!updateCommands(server)) {
 			return;
 		}
 		try {
@@ -166,6 +162,7 @@ public class CcuServer implements CarpetExtension {
 		// 只清记录，票等它自己过期：撤票会连带删掉别的假人共享的那条
 		FakePlayerChunkLoader.forget(player.getUUID());
 		FakePlayerRideRestore.forget(player.getUUID());
+		PreloadStatus.forget(player);
 	}
 
 	@Override
@@ -177,11 +174,16 @@ public class CcuServer implements CarpetExtension {
 		NightmarishBlockStore.save();
 		// 关掉 OneBot WebSocket 服务端
 		OneBotServer.stop();
+		PreloadStatus.clear();
+		FakePlayerSpawnPreloader.clear();
+		FakePlayerRideRestore.clear();
+		FakePlayerJoinControl.clear();
 	}
 
 	@Override
 	public void onReload(MinecraftServer server) {
 		debug("服务器 /reload");
+		OneBotServer.reload();
 		// 资源重载会重建命令树，需要重新挂载（顺序同 onServerLoaded）
 		commandsAttached = false;
 		loadRangeAttached = false;
@@ -196,14 +198,18 @@ public class CcuServer implements CarpetExtension {
 	 * 还是旧的，看起来就是「没有子命令」。所以挂载成功后主动 {@code sendCommands} 一次。</p>
 	 */
 	private void attachCommands(MinecraftServer server) {
-		loadRangeAttached = LoadRangeCommand.attachToPlayerCommand(server) > 0;
-		commandsAttached = BatchPlayerActionCommand.attachToBatchCommand(server) > 0;
-		if (commandsAttached) {
-			attachAttempts = 0;
-		}
-		if (loadRangeAttached || commandsAttached) {
+		if (updateCommands(server)) {
 			resendCommandTree(server);
 		}
+	}
+
+	private boolean updateCommands(MinecraftServer server) {
+		Attachment load = LoadRangeCommand.attachToPlayerCommand(server);
+		Attachment batch = FabricLoader.getInstance().isModLoaded("carpet-org-addition")
+				? BatchPlayerActionCommand.attachToBatchCommand(server) : Attachment.PRESENT;
+		loadRangeAttached = load != Attachment.MISSING;
+		commandsAttached = batch != Attachment.MISSING;
+		return load == Attachment.ADDED || batch == Attachment.ADDED;
 	}
 
 	private static void resendCommandTree(MinecraftServer server) {
@@ -247,15 +253,10 @@ public class CcuServer implements CarpetExtension {
 	}
 
 	/**
-	 * 统计 {@link CcuRules} 里带 {@link Rule} 注解的字段数量，用于启动日志自检。
+	 * 只统计当前版本实际注册的 CCU 规则。
 	 */
-	private static int countRules() {
-		int count = 0;
-		for (Field field : CcuRules.class.getDeclaredFields()) {
-			if (field.isAnnotationPresent(Rule.class)) {
-				count++;
-			}
-		}
-		return count;
+	private static long countRules() {
+		return CarpetServer.settingsManager.getCarpetRules().stream()
+				.filter(rule -> rule.categories().contains(CcuRules.CCU)).count();
 	}
 }

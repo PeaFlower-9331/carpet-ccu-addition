@@ -3,7 +3,7 @@
 	"id": "${id}",
 	"version": "${version}",
 	"name": "${name}",
-	"description": "Carpet CCU Addition —— 一个围绕假人与区块加载的 Carpet 附属。",
+	"description": "Carpet 服务端扩展，提供假人管理、区块加载、农场优化与 OneBot 接口。",
 	"authors": [
 		"CCU"
 	],
@@ -19,7 +19,7 @@
 		]
 	},
 	"mixins": [
-		"carpet-ccu-addition.mixins.json"
+		"${mixins}"
 	],
 	"depends": {
 		"fabricloader": ">=0.16.0",

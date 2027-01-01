@@ -15,6 +15,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -94,9 +95,9 @@ public final class BatchPlayerActionCommand {
 	 * {@code spawn} / {@code kill} 子节点的那个节点作为挂载点。这样 Carpet Org
 	 * 调整参数名或层级时仍然挂得上。</p>
 	 *
-	 * @return 找到批量命令时返回 1（已经挂过也算成功），否则 0
+	 * @return 本次挂载的结果
 	 */
-	public static int attachToBatchCommand(MinecraftServer server) {
+	public static Attachment attachToBatchCommand(MinecraftServer server) {
 		CommandDispatcher<CommandSourceStack> dispatcher = server.getCommands().getDispatcher();
 		CommandNode<CommandSourceStack> actions = playerActionRoot(dispatcher);
 		if (actions == null) {
@@ -104,7 +105,7 @@ public final class BatchPlayerActionCommand {
 				warnedNoPlayer = true;
 				CcuServer.LOGGER.info("批量动作：未找到 /player 命令树（Carpet 未加载或 commandPlayer 已关闭），跳过挂载");
 			}
-			return 0;
+			return Attachment.MISSING;
 		}
 		warnedNoPlayer = false;
 
@@ -115,10 +116,11 @@ public final class BatchPlayerActionCommand {
 				CcuServer.LOGGER.info("批量动作：未找到 Carpet Org Addition 的 batch 命令"
 						+ "（未安装或 commandPlayerManager 已关闭），跳过挂载");
 			}
-			return 0;
+			return Attachment.MISSING;
 		}
 		warnedNoBatch = false;
 
+		boolean changed = false;
 		boolean complete = false;
 		for (BatchGroup group : groups) {
 			int added = 0;
@@ -147,6 +149,7 @@ public final class BatchPlayerActionCommand {
 				present++;
 			}
 			if (added > 0) {
+				changed = true;
 				CcuServer.LOGGER.info("已把 {} 个批量动作并入 /{} batch：/{} batch <前缀> <起始> <结束> <动作>",
 						added, group.command(), group.command());
 			}
@@ -156,7 +159,8 @@ public final class BatchPlayerActionCommand {
 				complete = true;
 			}
 		}
-		return complete ? 1 : 0;
+		if (changed) return Attachment.ADDED;
+		return complete ? Attachment.PRESENT : Attachment.MISSING;
 	}
 
 	/**
@@ -308,27 +312,42 @@ public final class BatchPlayerActionCommand {
 		}
 
 		CommandDispatcher<CommandSourceStack> dispatcher = server.getCommands().getDispatcher();
-		// 抑制 /player 每条命令的回显，避免批量操作刷屏
-		CommandSourceStack silent = source.withSuppressedOutput();
-
+		FailureOutput output = new FailureOutput();
+		CommandSourceStack quiet = source.withSource(output);
 		int success = 0;
 		for (ServerPlayer bot : bots) {
 			String command = "player " + bot.getScoreboardName() + " " + action;
 			try {
-				dispatcher.execute(command, silent);
-				success++;
+				int result = dispatcher.execute(command, quiet);
+				// 查询未设置的加载半径合法地返回 0；设置半径失败也返回 0。
+				if (result > 0 || action.equals("load")) {
+					success++;
+				} else if (output.first == null) {
+					output.first = command + " 返回 " + result;
+				}
 			} catch (Exception e) {
-				source.sendFailure(Component.literal("动作执行失败：" + command + "（" + e.getMessage()
-						+ "；该动作可能被相关规则关闭：Carpet 的 commandPlayer、Carpet Org 的动作开关等）"));
-				break;
+				if (output.first == null) output.first = command + "（" + e.getMessage() + "）";
 			}
 		}
-
-		final int count = success;
-		if (count > 0) {
-			source.sendSuccess(() -> Component.literal("已对 " + count + " 个假人执行：/player <名字> " + action), true);
+		int failed = bots.size() - success;
+		String summary = "批量执行 " + action + "：成功 " + success + "，失败 " + failed;
+		if (failed > 0) {
+			source.sendFailure(Component.literal(summary + "。首个错误：" + output.first));
+		} else {
+			source.sendSuccess(() -> Component.literal(summary), true);
 		}
-		return count;
+		return success;
+	}
+
+	private static final class FailureOutput implements CommandSource {
+		private String first;
+
+		@Override public void sendSystemMessage(Component message) {
+			if (first == null) first = message.getString();
+		}
+		@Override public boolean acceptsSuccess() { return false; }
+		@Override public boolean acceptsFailure() { return true; }
+		@Override public boolean shouldInformAdmins() { return false; }
 	}
 
 	/**
@@ -365,18 +384,7 @@ public final class BatchPlayerActionCommand {
 
 		int start = IntegerArgumentType.getInteger(context, "start");
 		int end = IntegerArgumentType.getInteger(context, "end");
-		int from = Math.min(start, end);
-		int to = Math.max(start, end);
-		// Carpet Org 的约定：前缀没有下划线时自动补一个，batch bot 1 45 对应 bot_1 … bot_45
-		String base = prefix.endsWith("_") ? prefix : prefix + "_";
-
-		Set<String> wanted = new HashSet<>();
-		if (!all) {
-			for (int i = from; i <= to; i++) {
-				wanted.add((prefix + i).toLowerCase(Locale.ROOT));
-				wanted.add((base + i).toLowerCase(Locale.ROOT));
-			}
-		}
+		Set<String> wanted = all ? Set.of() : numberedNames(prefix, start, end);
 
 		List<ServerPlayer> bots = new ArrayList<>();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -408,6 +416,19 @@ public final class BatchPlayerActionCommand {
 			}
 		}
 		return false;
+	}
+
+	static Set<String> numberedNames(String prefix, int start, int end) {
+		int from = Math.min(start, end);
+		int to = Math.max(start, end);
+		String base = prefix.endsWith("_") ? prefix : prefix + "_";
+		Set<String> wanted = new HashSet<>();
+		// 上界允许 Integer.MAX_VALUE，必须用更宽的计数器。
+		for (long i = from; i <= to; i++) {
+			wanted.add((prefix + i).toLowerCase(Locale.ROOT));
+			wanted.add((base + i).toLowerCase(Locale.ROOT));
+		}
+		return wanted;
 	}
 
 	private static String describeTarget(CommandContext<CommandSourceStack> context) {
